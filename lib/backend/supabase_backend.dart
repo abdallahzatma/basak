@@ -141,6 +141,9 @@ class SupabaseBackend implements Backend {
       _rpc('driver_breakdown', {'p_token': token, 'p_ago_ms': ago.inMilliseconds});
 
   @override
+  Future<void> driverBreakdownClear(String token) => _rpc('driver_breakdown_clear', {'p_token': token});
+
+  @override
   Future<AdminOverview> adminOverview(String token) async =>
       AdminOverview.fromJson(await _map('admin_overview', {'p_token': token}));
 

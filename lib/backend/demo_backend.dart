@@ -164,7 +164,7 @@ class DemoBackend implements Backend {
       ],
       'breakdowns': [
         for (final b in (_db['breakdowns'] as List? ?? const []).cast<Map>())
-          if (inside(b['at'] as String)) {'driver': b['driver'], 'at': b['at']}
+          if (inside(b['at'] as String)) {'driver': b['driver'], 'at': b['at'], 'fixed_at': b['fixed_at']}
       ],
     });
   }
@@ -189,8 +189,21 @@ class DemoBackend implements Backend {
     d['broken_at'] = at.toUtc().toIso8601String();
     final log = (_db['breakdowns'] ??= <dynamic>[]) as List;
     final day = at.toIso8601String().substring(0, 10);
-    if (!log.any((b) => (b as Map)['driver_id'] == d['id'] && b['day'] == day)) {
+    final existing = log.cast<Map>().where((b) => b['driver_id'] == d['id'] && b['day'] == day).firstOrNull;
+    if (existing == null) {
       log.add({'driver_id': d['id'], 'driver': d['name'], 'day': day, 'at': at.toUtc().toIso8601String()});
+    } else {
+      existing.remove('fixed_at');
+    }
+    await _save();
+  }
+
+  @override
+  Future<void> driverBreakdownClear(String token) async {
+    final d = _driver(token);
+    d.remove('broken_at');
+    for (final b in (_db['breakdowns'] as List? ?? const []).cast<Map>()) {
+      if (b['driver_id'] == d['id']) b['fixed_at'] ??= _now().toUtc().toIso8601String();
     }
     await _save();
   }

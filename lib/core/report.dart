@@ -102,6 +102,9 @@ String reportCsv(AdminReport r) {
       '${date(t.startedAt)},${cell(t.driver)},${cell(t.line)},بداية الرحلة,${time(t.startedAt)}',
       for (final s in t.stops) '${date(t.startedAt)},${cell(t.driver)},${cell(t.line)},${cell(s.name)},${time(s.at)}',
     ],
-    for (final b in r.breakdowns) '${date(b.at)},${cell(b.driver)},,عطل بالباص,${time(b.at)}',
+    for (final b in r.breakdowns) ...[
+      '${date(b.at)},${cell(b.driver)},,عطل بالباص,${time(b.at)}',
+      if (b.fixedAt != null) '${date(b.fixedAt!)},${cell(b.driver)},,تصلّح الباص,${time(b.fixedAt!)}',
+    ],
   ].join('\n');
 }

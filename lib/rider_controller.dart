@@ -67,7 +67,7 @@ BusView describeBus(List<Station> stations, TripInfo trip) {
     fraction: fraction,
     atStation: atStation,
     title: title,
-    passed: 'قطع ${stationsCount(last + 1)} من ${stations.length}',
+    passed: 'مرّ على ${stationsCount(last + 1)} من ${stations.length}',
   );
 }
 
@@ -168,7 +168,7 @@ class RiderController extends ChangeNotifier {
   /// بيرجّع رسالة الخطأ، أو null إذا نجح.
   Future<String?> setSms(String phone, {String? station}) async {
     final id = station ?? myStation;
-    if (id == null) return 'اختار محطتك أول';
+    if (id == null) return 'اختار محطتك بالأول';
     try {
       await backend.riderSmsSet(link.token, phone, id);
       await prefs.setString(_smsKey, phone);
@@ -176,13 +176,13 @@ class RiderController extends ChangeNotifier {
       _notify();
       return null;
     } on NetworkException {
-      return 'ما في نت. جرّب لما يرجع';
+      return 'ما في نت. جرّب لما يرجع النت';
     } on BackendException catch (e) {
       return e.message;
     } on AuthException {
       expired = true;
       _notify();
-      return 'لازم تدخل كود السواق من جديد';
+      return 'دخّل كود السواق كمان مرة';
     }
   }
 
@@ -194,7 +194,7 @@ class RiderController extends ChangeNotifier {
       _notify();
       return null;
     } on Exception {
-      return 'ما في نت. جرّب لما يرجع';
+      return 'ما في نت. جرّب لما يرجع النت';
     }
   }
 

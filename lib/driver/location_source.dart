@@ -6,7 +6,10 @@ import 'package:permission_handler/permission_handler.dart';
 import '../models.dart';
 
 class Fix {
-  const Fix(this.lat, this.lng, this.accuracy, this.at);
+  const Fix(this.lat, this.lng, this.accuracy, this.at, {this.mock = false});
+
+  /// موقع من تطبيق موقع وهمي: ما بنقبله.
+  final bool mock;
 
   final double lat;
   final double lng;
@@ -33,24 +36,27 @@ class GpsLocationSource implements LocationSource {
           intervalDuration: const Duration(seconds: 5),
           foregroundNotificationConfig: const ForegroundNotificationConfig(
             notificationTitle: 'باصك: الرحلة شغالة',
-            notificationText: 'موقعك بنبعت للموظفين لحد ما تنهي الرحلة',
+            notificationText: 'الموظفين شايفين وين إنت لحد ما تنهي الرحلة',
             notificationChannelName: 'الرحلة',
             enableWakeLock: true,
             setOngoing: true,
           ),
         ),
-      ).map((p) => Fix(p.latitude, p.longitude, p.accuracy, DateTime.now()));
+      ).map((p) => Fix(p.latitude, p.longitude, p.accuracy, DateTime.now(), mock: p.isMocked));
 }
 
+const kLocationDenied = 'التطبيق محتاج يعرف موقعك. اسمحله من إعدادات الموبايل';
+const kLocationCoarse = 'من إعدادات الموبايل، شغّل «الموقع الدقيق» للتطبيق';
+
 Future<String?> prepareGps({bool askNotification = false}) async {
-  if (!await Geolocator.isLocationServiceEnabled()) return 'الموقع (GPS) مطفي. شغّله من الموبايل';
+  if (!await Geolocator.isLocationServiceEnabled()) return 'الـGPS مطفي. شغّله من إعدادات الموبايل';
   var permission = await Geolocator.checkPermission();
   if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
   if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
-    return 'التطبيق بدو إذن الموقع. اعطيه من إعدادات الموبايل';
+    return kLocationDenied;
   }
   if (await Geolocator.getLocationAccuracy() == LocationAccuracyStatus.reduced) {
-    return 'اختار «الموقع الدقيق» لإذن الموقع من إعدادات الموبايل';
+    return kLocationCoarse;
   }
   // أندرويد 13 وفوق: بدون هالإذن الإشعار ما بظهر (الخدمة بتشتغل برضه).
   if (askNotification) await Permission.notification.request();

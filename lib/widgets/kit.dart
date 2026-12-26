@@ -51,7 +51,7 @@ class Tag extends StatelessWidget {
           borderRadius: BorderRadius.circular(30),
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: size, vertical: size / 3.5),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
+            child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
               if (dot != null) ...[
                 Container(width: 8, height: 8, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
                 const SizedBox(width: 7),

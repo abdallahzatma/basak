@@ -66,6 +66,8 @@ class AppState extends ChangeNotifier {
   Future<void> logout() async {
     final s = staff;
     if (s == null) return;
+    // بعد الخروج ما في منبّه.
+    await trips?.guard.setShiftAlarm(const [], const [], 0);
     await trips?.end();
     if (trips?.queue.isNotEmpty ?? false) await trips!.flush();
     trips?.dispose();

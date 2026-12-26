@@ -64,11 +64,11 @@ class _SmsSheetState extends State<_SmsSheet> {
       child: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(20, 20, 20, 12 + MediaQuery.viewInsetsOf(context).bottom),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-          Text('رسالة SMS لما ينطلق الباص', style: ts(20, weight: FontWeight.w800, color: C.navy)),
+          Text('بدك رسالة لما يطلع الباص؟', style: ts(20, weight: FontWeight.w800, color: C.navy)),
           const SizedBox(height: 6),
           Text(
-              'بتوصلك رسالة وحدة بكل رحلة لما ينطلق الباص، من رقم السواق، حتى لو ما عندك نت. '
-              'رقمك بشوفه سواقك بس.',
+              'كل ما يطلع الباص، بتوصلك رسالة SMS من رقم السواق، حتى لو ما عندك نت. '
+              'وما حدا بشوف رقمك غير سواقك.',
               style: ts(14, color: C.muted)),
           const SizedBox(height: 14),
           Labeled('رقم موبايلك',
@@ -78,7 +78,7 @@ class _SmsSheetState extends State<_SmsSheet> {
             Text(_error!, textAlign: TextAlign.center, style: ts(14, weight: FontWeight.w800, color: C.coralDark)),
           ],
           const SizedBox(height: 14),
-          BigButton(_busy ? 'لحظة...' : on ? 'احفظ' : 'فعّل الرسائل', color: C.navy, textColor: C.white, onTap: _busy ? null : _save),
+          BigButton(_busy ? 'لحظة...' : on ? 'احفظ' : 'ابعتولي رسالة', color: C.navy, textColor: C.white, onTap: _busy ? null : _save),
           if (on) Center(child: TextLink('وقّف الرسائل', color: C.coralDark, onTap: () => _run(widget.c.stopSms))),
         ]),
       ),

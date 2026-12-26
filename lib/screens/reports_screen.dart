@@ -53,7 +53,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       report = await widget.state.backend
           .adminReport(widget.state.staff!.token, _month, DateTime(_month.year, _month.month + 1, 0));
     } on NetworkException {
-      error = 'التقارير بدها نت. جرّب لما يرجع';
+      error = 'التقارير بدها نت. جرّب لما يرجع النت';
     } on BackendException catch (e) {
       error = e.message;
     } on AuthException {
@@ -90,13 +90,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
                           .share(ShareParams(text: reportCsv(report), subject: 'تقرير باصك ${monthName(_month)}'))),
                     )),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            IconButton(tooltip: 'الشهر السابق', onPressed: () => _move(-1), icon: const Icon(Icons.chevron_left_rounded)),
+            IconButton(tooltip: 'الشهر اللي قبل', onPressed: () => _move(-1), icon: const Icon(Icons.chevron_left_rounded)),
             SizedBox(
               width: 180,
               child: Text(monthName(_month),
                   textAlign: TextAlign.center, style: ts(17, weight: FontWeight.w800, color: C.navy)),
             ),
-            IconButton(tooltip: 'الشهر التالي', onPressed: () => _move(1), icon: const Icon(Icons.chevron_right_rounded)),
+            IconButton(tooltip: 'الشهر اللي بعد', onPressed: () => _move(1), icon: const Icon(Icons.chevron_right_rounded)),
           ]),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             for (final (label, stats) in const [('الرحلات', false), ('الإحصائيات', true)]) ...[
@@ -114,7 +114,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 ? Center(
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                       Text(_error ?? 'عم نحمّل...', textAlign: TextAlign.center, style: ts(15, color: C.muted)),
-                      if (_error != null) TextLink('حاول مرة ثانية', onTap: _load),
+                      if (_error != null) TextLink('جرّب كمان مرة', onTap: _load),
                     ]),
                   )
                 : ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 20), children: _stats ? _statsList(report) : _days(report)),
@@ -156,7 +156,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
       days.putIfAbsent(day(b.at), () => []).add(_box(
             Padding(
               padding: const EdgeInsets.all(14),
-              child: Text('${b.driver}: عطل بالباص، ما في مواصلات (بلّغ ${clock(b.at)})',
+              child: Text(
+                  '${b.driver}: الباص خرب، وبلّغ الساعة ${clock(b.at)}'
+                  '${b.fixedAt == null ? '' : '، وتصلّح الساعة ${clock(b.fixedAt!)}'}',
                   style: ts(14, weight: FontWeight.w800, color: C.coralDark)),
             ),
             C.rose,
@@ -171,11 +173,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
             childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
             title: Text('${t.driver}، ${t.line}', style: ts(15, weight: FontWeight.w800, color: C.navy)),
             subtitle: Text(
-                'بدأت ${clock(t.startedAt)}، ${last == null ? 'ولا محطة' : '${stationsCount(t.stops.length)}، آخرها ${clock(last)}'}',
+                'بدأت ${clock(t.startedAt)}، ${last == null ? 'وما وصل ولا محطة' : '${stationsCount(t.stops.length)}، آخرها ${clock(last)}'}',
                 style: ts(12, color: C.muted)),
             children: [
               for (final s in t.stops) _row(s.name, clock(s.at)),
-              if (t.stops.isEmpty) Text('ما انسجلت محطات', style: ts(13, color: C.muted)),
+              if (t.stops.isEmpty) Text('ما تسجّلت ولا محطة', style: ts(13, color: C.muted)),
             ],
           )));
     }
@@ -200,7 +202,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         padding: const EdgeInsets.all(14),
         child: Column(children: [
           _row('عدد الرحلات', '${lines.fold(0, (n, l) => n + l.trips)}'),
-          _row('أيام العطل', '$brokenDays', brokenDays == 0 ? C.navy : C.coralDark),
+          _row('أيام خرب فيها الباص', '$brokenDays', brokenDays == 0 ? C.navy : C.coralDark),
         ]),
       )),
       if (lines.isEmpty) _empty(),
@@ -210,17 +212,17 @@ class _ReportsScreenState extends State<ReportsScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text('${l.line}، ${l.driver}', style: ts(16, weight: FontWeight.w800, color: C.navy)),
             Text(
-                'رحلات: ${l.trips}${l.average == null ? '' : '، معدل المدة ${minutesText(l.average!)}'}',
+                'عدد الرحلات: ${l.trips}${l.average == null ? '' : '، الرحلة بتاخد بالعادة ${minutesText(l.average!)}'}',
                 style: ts(13, color: C.muted)),
             const SizedBox(height: 8),
             for (final s in l.stations) ...[
               _row(s.name, minuteText(s.usualMinute)),
               if (s.late > 0)
-                Text('تأخر ${s.late} من ${s.visits}', style: ts(12, weight: FontWeight.w800, color: C.coralDark)),
+                Text('تأخّر ${s.late} من ${s.visits}', style: ts(12, weight: FontWeight.w800, color: C.coralDark)),
             ],
           ]),
         )),
-      Text('الوقت جنب المحطة هو وقت الوصول المعتاد. «تأخر» يعني وصل بعده بأكتر من 5 دقايق.',
+      Text('الوقت اللي جنب المحطة هو متى بيوصلها الباص بالعادة. «تأخّر» يعني وصلها بعد هالوقت بأكتر من 5 دقايق.',
           style: ts(12, color: C.muted)),
     ];
   }

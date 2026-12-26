@@ -47,7 +47,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
       await widget.state.login(p, c);
       navigator.popUntil((r) => r.isFirst);
     } on NetworkException {
-      if (mounted) setState(() => _error = 'ما في نت. جرّب لما يرجع');
+      if (mounted) setState(() => _error = 'ما في نت. جرّب لما يرجع النت');
     } on BackendException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
@@ -57,7 +57,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
 
   @override
   Widget build(BuildContext context) => ArtPage(
-        header: PageHeader('دخول الطاقم', onBack: () => Navigator.of(context).pop()),
+        header: PageHeader('للسواق والمسؤول', onBack: () => Navigator.of(context).pop()),
         driver: true,
         children: [
           Labeled('رقم الموبايل', DigitsField(key: const Key('phone'), controller: _phone, hint: '05X XXX XXXX', maxLength: 15)),
@@ -68,7 +68,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
           if (_error != null)
             Text(_error!, textAlign: TextAlign.center, style: ts(14, weight: FontWeight.w800, color: C.coralDark))
           else
-            Text('حسابك بعمله المسؤول، وهو بعطيك الرمز', textAlign: TextAlign.center, style: ts(13, color: C.muted)),
+            Text('المسؤول هو اللي بعملك الحساب وبعطيك الرمز', textAlign: TextAlign.center, style: ts(13, color: C.muted)),
           const Spacer(),
           const SizedBox(height: 14),
           BigButton(_busy ? 'لحظة...' : 'دخول', color: C.navy, textColor: C.white, onTap: _busy ? null : _login),

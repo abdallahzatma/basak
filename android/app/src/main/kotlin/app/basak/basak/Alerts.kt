@@ -28,6 +28,32 @@ object Alerts {
         manager(context).createNotificationChannel(channel)
     }
 
+    // A bus push that arrived while the app was open.
+    fun notice(context: Context, title: String, text: String) {
+        busChannel(context)
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(context, "bus_updates")
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(context)
+                .setPriority(Notification.PRIORITY_HIGH)
+                .setDefaults(Notification.DEFAULT_ALL)
+        }
+        val open = PendingIntent.getActivity(
+            context, 0,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = builder
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        manager(context).notify(title.hashCode(), notification)
+    }
+
     fun show(context: Context, title: String, text: String) {
         val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

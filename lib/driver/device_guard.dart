@@ -3,7 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart' as ph;
 
-/// الأشياء اللي لازم تضل شغالة طول الرحلة على موبايل السواق.
+/// ليش الموقع مش صالح. السواق ما بقدر يستعمل التطبيق لحد ما ينحل.
+enum LocationIssue { off, denied, coarse, mock }
+
+/// الأشياء اللي لازم تضل شغالة على موبايل السواق.
 abstract class DeviceGuard {
   Future<bool> gpsOn();
 
@@ -12,6 +15,18 @@ abstract class DeviceGuard {
 
   Future<void> openGpsSettings();
   Future<void> openDataSettings();
+
+  /// الـGPS، وإذن الموقع، والموقع الدقيق. null يعني كله تمام.
+  Future<LocationIssue?> locationIssue();
+
+  /// بيثبّت منبّه الدوام بأندرويد. قائمة أوقات فاضية بتلغيه.
+  Future<void> setShiftAlarm(List<int> times, List<int> days, int lead);
+
+  /// إذن الإشعارات، عشان المنبّه يبين.
+  Future<bool> askNotifications();
+
+  /// بيطلب الإذن أو بيفتح الإعدادات المناسبة.
+  Future<void> fixLocation(LocationIssue issue);
 
   /// إشعار بصوت ورجّة بضل ظاهر لحد ما ينحل.
   Future<void> alert(String title, String text);
@@ -40,6 +55,14 @@ class AlwaysOnGuard implements DeviceGuard {
   Future<void> openGpsSettings() async {}
   @override
   Future<void> openDataSettings() async {}
+  @override
+  Future<LocationIssue?> locationIssue() async => await gpsOn() ? null : LocationIssue.off;
+  @override
+  Future<void> fixLocation(LocationIssue issue) async {}
+  @override
+  Future<void> setShiftAlarm(List<int> times, List<int> days, int lead) async {}
+  @override
+  Future<bool> askNotifications() async => true;
   @override
   Future<void> alert(String title, String text) async {}
   @override
@@ -85,6 +108,44 @@ class AndroidGuard implements DeviceGuard {
 
   @override
   Future<void> openDataSettings() => _call('openDataSettings');
+
+  @override
+  Future<void> setShiftAlarm(List<int> times, List<int> days, int lead) =>
+      _call('shiftAlarm', {'times': times, 'days': days, 'lead': lead});
+
+  @override
+  Future<bool> askNotifications() async => (await ph.Permission.notification.request()).isGranted;
+
+  @override
+  Future<LocationIssue?> locationIssue() async {
+    if (!await gpsOn()) return LocationIssue.off;
+    try {
+      final permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
+        return LocationIssue.denied;
+      }
+      if (await Geolocator.getLocationAccuracy() == LocationAccuracyStatus.reduced) return LocationIssue.coarse;
+    } on Exception catch (e) {
+      debugPrint('location: $e'); // prepare() بيتأكد كمان.
+    }
+    return null;
+  }
+
+  @override
+  Future<void> fixLocation(LocationIssue issue) async {
+    try {
+      if (issue == LocationIssue.off) {
+        await openGpsSettings();
+      } else if (issue == LocationIssue.denied) {
+        // إذا رفض مرتين، أندرويد ما بسأل كمان: بنفتح الإعدادات.
+        if (await Geolocator.requestPermission() == LocationPermission.deniedForever) await ph.openAppSettings();
+      } else {
+        await ph.openAppSettings();
+      }
+    } on Exception catch (e) {
+      debugPrint('fix location: $e');
+    }
+  }
 
   @override
   Future<void> alert(String title, String text) => _call('alert', {'title': title, 'text': text});

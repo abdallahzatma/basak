@@ -15,6 +15,8 @@ String _count(int n, String one, String two, String few, String many) {
 
 String stationsCount(int n) => n == 0 ? 'ولا محطة' : _count(n, 'محطة وحدة', 'محطتين', 'محطات', 'محطة');
 
+String employeesCount(int n) => _count(n, 'موظف واحد', 'موظفين اثنين', 'موظفين', 'موظف');
+
 /// «7 دقايق»، مقربة لفوق.
 String minutesText(Duration d) {
   final m = (d.inSeconds / 60).ceil();

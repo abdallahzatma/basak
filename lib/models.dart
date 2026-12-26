@@ -336,13 +336,17 @@ class AdminReport {
   const AdminReport({required this.trips, required this.breakdowns});
 
   final List<ReportTrip> trips;
-  final List<({String driver, DateTime at})> breakdowns;
+  final List<({String driver, DateTime at, DateTime? fixedAt})> breakdowns;
 
   factory AdminReport.fromJson(Map<String, dynamic> j) => AdminReport(
         trips: [for (final t in j['trips'] as List) ReportTrip.fromJson((t as Map).cast<String, dynamic>())],
         breakdowns: [
           for (final b in (j['breakdowns'] as List? ?? const []))
-            (driver: (b as Map)['driver'] as String, at: DateTime.parse(b['at'] as String))
+            (
+              driver: (b as Map)['driver'] as String,
+              at: DateTime.parse(b['at'] as String),
+              fixedAt: DateTime.tryParse(b['fixed_at'] as String? ?? ''),
+            )
         ],
       );
 }

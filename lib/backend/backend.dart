@@ -18,14 +18,14 @@ class BackendException implements Exception {
 
 String backendMessage(String code) => switch (code) {
       'bad_login' => 'رقم الموبايل أو رمز الدخول غلط',
-      'bad_code' => 'ما في سواق بهالكود',
-      'too_many' => 'محاولات كتير. استنى ربع ساعة وجرّب',
-      'phone_taken' => 'رقم الموبايل مستعمل لحساب تاني',
-      'bad_input' => 'في خانة ناقصة أو غلط',
-      'line_in_use' => 'هالخط إله سواق',
-      'bad_phone' => 'رقم الموبايل غلط',
-      'sms_full' => 'وصل عدد المشتركين بالرسائل للحد. احكي مع السواق',
-      _ => 'صار خطأ، جرّب مرة تانية',
+      'bad_code' => 'ما لقينا سواق بهالكود. تأكد منه',
+      'too_many' => 'جرّبت كتير. استنى ربع ساعة وارجع جرّب',
+      'phone_taken' => 'في حساب تاني على هالرقم',
+      'bad_input' => 'في اشي ناقص أو غلط، راجع الخانات',
+      'line_in_use' => 'هالخط إله سواق من قبل',
+      'bad_phone' => 'رقم الموبايل مش صح',
+      'sms_full' => 'ما في مكان لأرقام جديدة بالرسائل. احكي مع السواق',
+      _ => 'صار في غلط. جرّب كمان مرة',
     };
 
 abstract class Backend {
@@ -54,6 +54,9 @@ abstract class Backend {
 
   /// الباص خربان: ما في مواصلات اليوم. [ago] قديش مر من لما كبس السواق.
   Future<void> driverBreakdown(String token, Duration ago);
+
+  /// الباص تصلّح: بيلغي عطل اليوم. السجل بضل بالتقارير.
+  Future<void> driverBreakdownClear(String token);
 
   Future<AdminOverview> adminOverview(String token);
   /// رحلات من يوم ليوم (بما فيهم)، وأيام العطل.

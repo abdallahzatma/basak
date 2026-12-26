@@ -13,6 +13,7 @@ import '../rider_controller.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/kit.dart';
+import '../widgets/now_line.dart';
 import '../widgets/route_timeline.dart';
 import 'pick_stop.dart';
 import 'sms_sheet.dart';
@@ -123,8 +124,12 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .42),
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
-            child: _sheet(phase, trip, bus, eta),
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+              const NowLine(size: 13, color: C.muted),
+              const SizedBox(height: 4),
+              _sheet(phase, trip, bus, eta),
+            ]),
           ),
         ),
       ),
@@ -246,14 +251,14 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
       case RiderPhase.finished:
         children.addAll([small('رحلة اليوم'), big('خلصت الرحلة')]);
       case RiderPhase.broken:
-        children.addAll([small('اليوم'), big('ما في مواصلات'), chip('عطل بالباص', urgent: true)]);
+        children.addAll([small('اليوم'), big('ما في مواصلات'), chip('الباص خربان', urgent: true)]);
       case RiderPhase.stale:
         final last = bus!.lastReached;
         children.addAll([
           small('آخر مكان للباص'),
           big(last < 0 ? 'لسا ما وصل ${_c.stations.firstOrNull?.name ?? ''}' : 'بعد ${_c.stations[last].name}'),
           Text('الساعة ${clock(trip!.positionAt ?? trip.startedAt)}', style: ts(13, weight: FontWeight.w700, color: C.muted)),
-          chip('ما وصل تحديث من ${_since(_c.age!)}', urgent: true),
+          chip('ما وصلنا خبر جديد من ${_since(_c.age!)}', urgent: true),
         ]);
       case RiderPhase.live:
         if (m < 0) {
@@ -267,7 +272,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
             if (here) chip('اركب هلأ', urgent: true) else if (at != null) chip('وصلها الساعة ${clock(at)}'),
           ]);
         } else if (eta == null) {
-          children.addAll([small('متى بيوصلك؟'), big('ما بقدر أقدّر هلأ', 30)]);
+          children.addAll([small('متى بيوصلك؟'), big('مش قادرين نحسب هلأ', 30)]);
         } else {
           final left = eta.arrival.difference(_c.serverTime!);
           if (left <= Duration.zero) {
@@ -305,7 +310,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
           }
         }
     }
-    if (gps) children.add(chip('الـGPS مطفي عند السواق، المكان قديم', urgent: true));
+    if (gps) children.add(chip('السواق مطفي الـGPS، فالمكان قديم', urgent: true));
     return Column(mainAxisSize: MainAxisSize.min, children: children);
   }
 
@@ -322,7 +327,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
       if (_c.offline) ...[note('ما في نت على موبايلك. هاي آخر معلومة وصلتك.', C.coralDark), const SizedBox(height: 6)],
     ];
     if (phase == RiderPhase.loading) {
-      children.addAll([title('عم نحمّل'), note('على النت الضعيف ممكن تاخد شوي')]);
+      children.addAll([title('عم نحمّل'), note('إذا النت ضعيف ممكن تاخد شوي')]);
     } else if (phase == RiderPhase.broken) {
       children.addAll([
         // اسم التطبيق ببداية نص الرسالة ما إله لزوم جوا التطبيق.
@@ -333,22 +338,22 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
     } else if (phase == RiderPhase.waiting) {
       final sent = _c.snapshot;
       children.addAll([
-        title('أول ما يطلع، بيبين هون بعد قديش بيوصلك'),
+        title('أول ما يطلع الباص، بتشوف هون قديش بدو ليوصلك'),
         const SizedBox(height: 4),
-        if (sent != null && !_c.offline) const StatusLine('الرحلة ما بدأت، وبنفحص لحالنا'),
+        if (sent != null && !_c.offline) const StatusLine('لسا ما بدأت الرحلة، ومنتأكد كل شوي لحالنا'),
       ]);
     } else if (stale) {
       if (eta != null) {
         final left = eta.arrival.difference(_c.serverTime!);
         children.add(title(left > const Duration(seconds: 90)
             ? 'تقدير: بيوصلك بعد حوالي ${minutesText(left)}'
-            : 'تقدير: ممكن يكون قرّب على محطتك'));
+            : 'تقدير: على الأغلب قرّب من محطتك'));
       } else if (_c.myIndex >= 0 && _c.myIndex > bus!.lastReached) {
-        children.add(title('ما بقدر أقدّر هلأ متى بيوصلك'));
+        children.add(title('مش قادرين نحسب هلأ متى بيوصلك'));
       } else {
-        children.add(title('ممكن الباص صار أبعد من هيك'));
+        children.add(title('ممكن يكون الباص صار أبعد من هيك'));
       }
-      children.addAll([const SizedBox(height: 4), note('النت ضعيف. بتحدّث لحالي أول ما يرجع')]);
+      children.addAll([const SizedBox(height: 4), note('النت ضعيف. أول ما يتحسّن بنحدّث لحالنا')]);
     } else {
       children.add(title(phase == RiderPhase.finished ? 'خلصت الرحلة' : bus!.title));
       children.add(const SizedBox(height: 4));
@@ -357,14 +362,14 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
         children.add(note(eta == null
             ? 'بيشتغل حتى لو نتك ضعيف'
             : eta.rough
-                ? 'تقدير تقريبي، حوالي الساعة ${clock(eta.arrival)}'
-                : 'تقدير من رحلات سابقة، حوالي الساعة ${clock(eta.arrival)}'));
+                ? 'تقريباً الساعة ${clock(eta.arrival)}'
+                : 'حسب الرحلات اللي قبل، تقريباً الساعة ${clock(eta.arrival)}'));
       }
     }
     children.addAll([
       const SizedBox(height: 10),
       BigButton(
-        _c.busy ? 'عم نحدّث...' : stale || _c.offline ? 'حاول مرة ثانية' : 'حدّث',
+        _c.busy ? 'عم نحدّث...' : stale || _c.offline ? 'جرّب كمان مرة' : 'حدّث',
         color: C.navy,
         textColor: C.white,
         height: 50,
@@ -373,7 +378,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
       Wrap(alignment: WrapAlignment.center, children: [
         if (_c.stations.isNotEmpty) TextLink('كل المحطات وأوقاتها', onTap: _showTimeline, color: C.navy),
         if (_c.stations.isNotEmpty && _c.myIndex >= 0 && !widget.preview)
-          TextLink(_c.smsPhone == null ? 'ابعتلي SMS' : 'رسائل SMS: مفعّلة', onTap: () => showSmsSheet(context, _c), color: C.navy),
+          TextLink(_c.smsPhone == null ? 'ابعتولي رسالة لما يطلع' : 'رسائل SMS: شغّالة', onTap: () => showSmsSheet(context, _c), color: C.navy),
         if (_c.stations.isNotEmpty && _c.myIndex < 0) TextLink('اختار محطتك', onTap: _changeStop, color: C.navy),
         if (widget.preview)
           TextLink('رجوع لشاشة السواق', onTap: _back)

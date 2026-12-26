@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../backend/backend.dart';
 import '../config.dart';
+import '../core/shift.dart';
 import '../core/sms_text.dart';
 import '../core/station_detector.dart';
 import '../models.dart';
@@ -124,6 +125,11 @@ class TripController extends ChangeNotifier {
   /// أثناء الرحلة (أو عند محاولة البدء): في شي مطفي.
   bool gpsOff = false;
   bool dataOff = false;
+  LocationIssue? locationIssue;
+  bool mocked = false;
+
+  /// شو مانع السواق يستعمل التطبيق، أو null.
+  LocationIssue? get blocker => mocked ? LocationIssue.mock : locationIssue;
   Timer? _watch;
   bool _checking = false;
 
@@ -208,20 +214,28 @@ class TripController extends ChangeNotifier {
   /// ما وصل السيرفر لسا.
   bool get brokenPending => prefs.getBool(_brokenPendingKey) ?? false;
 
+  String get _fixPendingKey => 'fix_pending:$owner';
+
+  /// «الباص تصلّح» لسا ما وصل السيرفر.
+  bool get fixPending => prefs.getBool(_fixPendingKey) ?? false;
+
   Timer? _brokenRetry;
+  Timer? _fixRetry;
 
   /// الباص خربان: بتنتهي الرحلة، وكل مشترك بتوصله رسالة، وبيبين بالتطبيق.
   Future<void> reportBreakdown() async {
     final at = brokenAt ?? _now();
     await prefs.setString(_brokenKey, at.toIso8601String());
     await prefs.setBool(_brokenPendingKey, true);
+    _fixRetry?.cancel();
+    await prefs.setBool(_fixPendingKey, false);
     _notify();
     await end();
     // بنجيب آخر قائمة ونص إذا النت بيسمح، وإلا المحفوظين.
     await Future.wait([refreshHome(), if (smsOn) refreshSms()])
         .timeout(const Duration(seconds: 4), onTimeout: () => const []);
     if (smsOn) {
-      sms.newTrip('broken:${at.year}-${at.month}-${at.day}');
+      sms.newTrip('broken:${at.toIso8601String()}');
       sms.send(smsSubs, home?.smsBroken ?? kSmsBrokenDefault, life: const Duration(hours: 3));
     }
     await _sendBreakdown();
@@ -234,11 +248,46 @@ class TripController extends ChangeNotifier {
     if (at == null || !brokenPending) return;
     try {
       await backend.driverBreakdown(token, _now().difference(at));
+      // الإشعار جزء من التبليغ: إذا انقطع النت قبله بنعيد الاثنين.
+      if (push) await backend.driverNotify(token);
+      // ممكن يكون السواق كبس «تصلّح» بهالوقت.
+      if (brokenAt == null) return;
       await prefs.setBool(_brokenPendingKey, false);
       online = true;
     } on NetworkException {
       online = false;
       if (!_disposed) _brokenRetry = Timer(const Duration(seconds: kRetrySeconds), _sendBreakdown);
+    } on AuthException {
+      expired = true;
+    } on BackendException catch (e) {
+      error = e.message;
+    }
+    _notify();
+  }
+
+  /// الباص تصلّح: بينشال العطل من عندك ومن عند الموظفين.
+  Future<void> fixBreakdown() async {
+    _brokenRetry?.cancel();
+    await prefs.remove(_brokenKey);
+    await prefs.remove(_brokenPendingKey);
+    await prefs.setBool(_fixPendingKey, true);
+    // رسائل «الباص خربان» اللي لسا ما انبعتت ما عاد إلها لزوم.
+    if (trip == null) sms.clear();
+    _notify();
+    await _sendFix();
+  }
+
+  Future<void> _sendFix() async {
+    _fixRetry?.cancel();
+    if (!fixPending) return;
+    try {
+      await backend.driverBreakdownClear(token);
+      if (push) await backend.driverNotify(token);
+      await prefs.setBool(_fixPendingKey, false);
+      online = true;
+    } on NetworkException {
+      online = false;
+      if (!_disposed) _fixRetry = Timer(const Duration(seconds: kRetrySeconds), _sendFix);
     } on AuthException {
       expired = true;
     } on BackendException catch (e) {
@@ -265,7 +314,34 @@ class TripController extends ChangeNotifier {
   /// محطات محفوظة على الموبايل ولسا ما وصلت للسيرفر.
   int get pendingStations => [...queue, ?trip].expand((t) => t.events).where((e) => !e.sent).length;
 
+  // ---------- منبّه الدوام ----------
+
+  String get _shiftKey => 'shift:$owner';
+
+  ShiftPlan get shift {
+    final s = prefs.getString(_shiftKey);
+    return s == null ? const ShiftPlan() : ShiftPlan.fromJson((jsonDecode(s) as Map).cast());
+  }
+
+  /// بيرجّع false إذا الإشعارات مرفوضة (المنبّه ما رح يبين).
+  Future<bool> setShift(ShiftPlan plan) async {
+    final turningOn = plan.on && !shift.on;
+    if (turningOn && !await guard.askNotifications()) return false;
+    await prefs.setString(_shiftKey, jsonEncode(plan.toJson()));
+    await _applyShift();
+    _notify();
+    return true;
+  }
+
+  Future<void> _applyShift() {
+    final p = shift;
+    return guard.setShiftAlarm(p.on ? p.times : const [], p.days, p.lead);
+  }
+
   Future<void> load() async {
+    unawaited(_applyShift());
+    _startWatch();
+    unawaited(checkDevice());
     final h = prefs.getString(_homeKey);
     if (h != null) home = DriverHome.fromJson((jsonDecode(h) as Map).cast());
     final q = prefs.getString(_queueKey);
@@ -295,6 +371,7 @@ class TripController extends ChangeNotifier {
     // رسائل ما خلصت، أو بلاغ عطل ما وصل.
     unawaited(sms.pump());
     await _sendBreakdown();
+    await _sendFix();
   }
 
   Future<void> refreshHome() async {
@@ -322,10 +399,11 @@ class TripController extends ChangeNotifier {
       if (trip != null || _disposed) return;
       final h = home;
       if (h == null || h.stations.isEmpty) {
-        error = h == null ? 'بدنا نت أول مرة عشان نجيب المحطات' : 'خطك ما إله محطات لسا. احكي مع المسؤول';
+        error = h == null ? 'أول مرة بدها نت، عشان نجيب محطات خطك' : 'لسا ما انضافت محطات لخطك. احكي مع المسؤول';
         return;
       }
       await checkDevice();
+      if (locationIssue != null && !gpsOff) return; // شاشة المنع بتشرح.
       if (gpsOff || dataOff) {
         error = gpsOff ? 'شغّل الـGPS عشان تبدأ الرحلة' : 'شغّل بيانات الموبايل عشان تبدأ الرحلة';
         return;
@@ -335,6 +413,8 @@ class TripController extends ChangeNotifier {
       if (error != null) return;
       trip = LocalTrip(id: const Uuid().v4(), startedAt: _now(), stations: List.of(h.stations));
       await _save();
+      // طالما بدأت رحلة، معناه الباص ماشي.
+      if (brokenAt != null) unawaited(fixBreakdown());
       sms.newTrip(trip!.id);
       if (smsOn) sms.send(smsSubs, h.smsStart);
       _listen(source);
@@ -352,7 +432,7 @@ class TripController extends ChangeNotifier {
     try {
       return await source.prepare();
     } on Exception {
-      return 'ما قدرنا نشغّل الموقع. تأكد من إذن الموقع وجرّب مرة تانية';
+      return 'ما قدرنا نشغّل الموقع. اسمح للتطبيق يستعمل موقعك وجرّب كمان مرة';
     }
   }
 
@@ -367,17 +447,19 @@ class TripController extends ChangeNotifier {
     _checking = true;
     try {
       final g = guard;
-      final noGps = !await g.gpsOn();
+      final issue = await g.locationIssue();
+      final noGps = issue == LocationIssue.off;
       final noData = !await g.dataOn();
-      if (noGps == gpsOff && noData == dataOff) return;
+      if (issue == locationIssue && noData == dataOff) return;
+      locationIssue = issue;
       final gpsWasOff = gpsOff;
       gpsOff = noGps;
       dataOff = noData;
       if (trip != null) {
         if (noGps || noData) {
           await g.alert(noGps ? 'الـGPS مطفي' : 'بيانات الموبايل مطفية',
-              noGps ? 'شغّله هلأ، الموظفين مش شايفين وين الباص' : 'شغّلها عشان يوصل مكانك للموظفين');
-        } else {
+              noGps ? 'الموظفين مش شايفين وين الباص. شغّله هلأ' : 'شغّلها عشان يوصل مكانك للموظفين');
+        } else if (issue == null) {
           await g.clearAlert();
           error = null;
         }
@@ -397,7 +479,7 @@ class TripController extends ChangeNotifier {
   void _listen(LocationSource source) {
     _sub?.cancel();
     _sub = source.fixes().listen(onFix, onError: (Object _) {
-      error = 'انقطع الموقع. تأكد إنه GPS شغال، وأنهِ الرحلة وابدأها من جديد';
+      error = 'وقف تحديد مكانك. تأكد إنو الـGPS شغال، وبعدين أنهي الرحلة وابدأها من جديد';
       _notify();
     });
   }
@@ -406,6 +488,17 @@ class TripController extends ChangeNotifier {
   Future<void> onFix(Fix fix) async {
     final t = trip;
     if (t == null) return;
+    if (fix.mock) {
+      if (mocked) return;
+      mocked = true;
+      await guard.alert('موقع وهمي!', 'اطفي تطبيق الموقع الوهمي، الموظفين مش شايفين وين الباص');
+      _notify();
+      return;
+    }
+    if (mocked) {
+      mocked = false;
+      await guard.clearAlert();
+    }
     t.lastFix = fix;
     error = null;
     final i = detectStation(
@@ -428,9 +521,7 @@ class TripController extends ChangeNotifier {
     t.endedAt = _now();
     trip = null;
     queue.add(t);
-    _watch?.cancel();
-    gpsOff = false;
-    dataOff = false;
+    mocked = false;
     sms.clear();
     unawaited(guard.clearAlert());
     unawaited(guard.tripRunning(false));

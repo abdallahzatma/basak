@@ -1,7 +1,7 @@
 /// نصوص الرسائل الافتراضية. المسؤول بقدر يغيرها، ولازم تطابق basak.sms_text
 /// بملف supabase/schema.sql.
-const kSmsStartDefault = 'باصك: انطلق الباص.';
-const kSmsBrokenDefault = 'باصك: ما في مواصلات اليوم، عطل بالباص.';
+const kSmsStartDefault = 'باصك: الباص طلع، جهّز حالك.';
+const kSmsBrokenDefault = 'باصك: ما في مواصلات اليوم، الباص خربان.';
 
 /// أطول نص بنقبله.
 const kSmsMaxLength = 200;

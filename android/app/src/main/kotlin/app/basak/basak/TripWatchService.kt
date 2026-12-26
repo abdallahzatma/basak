@@ -11,7 +11,7 @@ class TripWatchService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_NOT_STICKY
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        Alerts.show(this, "التتبع وقف!", "سكرت التطبيق والرحلة شغالة. اكبس هون وافتحه")
+        Alerts.show(this, "وقف إرسال مكانك!", "سكّرت التطبيق والرحلة لسا شغالة. اكبس هون وافتحه")
         stopSelf()
     }
 }

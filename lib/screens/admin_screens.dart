@@ -33,7 +33,7 @@ Future<bool> _run(BuildContext context, AppState state, Future<void> Function() 
     await action();
     return true;
   } on NetworkException {
-    show('ما في نت. جرّب لما يرجع');
+    show('ما في نت. جرّب لما يرجع النت');
   } on BackendException catch (e) {
     show(e.message);
   } on AuthException {
@@ -48,7 +48,7 @@ Future<bool> _confirm(BuildContext context, String title, String action) async =
       builder: (context) => AlertDialog(
         title: Text(title, style: ts(18, weight: FontWeight.w700)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('لا')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('لأ')),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
             child: Text(action, style: const TextStyle(color: C.coralDark)),
@@ -173,7 +173,7 @@ class _AdminShellState extends State<AdminShell> {
         body: Center(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Text('عم نحمّل...', style: ts(16, color: C.muted)),
-            TextLink('حاول مرة ثانية', onTap: _load),
+            TextLink('جرّب كمان مرة', onTap: _load),
             TextLink('تسجيل الخروج', onTap: state.logout),
           ]),
         ),
@@ -213,12 +213,12 @@ class _AdminShellState extends State<AdminShell> {
                   child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 12), children: [
                     StatusLine(
                       onRoad == 0
-                          ? 'ما في حدا بالطريق هلأ'
+                          ? 'ولا باص طالع هلأ'
                           : onRoad == 1
-                              ? 'سواق واحد بالطريق هلأ'
+                              ? 'في سواق واحد على الطريق هلأ'
                               : onRoad == 2
-                                  ? 'سواقين اثنين بالطريق هلأ'
-                                  : '$onRoad سواقين بالطريق هلأ',
+                                  ? 'في سواقين على الطريق هلأ'
+                                  : 'في $onRoad ${onRoad <= 10 ? 'سواقين' : 'سواق'} على الطريق هلأ',
                       dot: onRoad == 0 ? C.line : C.teal,
                     ),
                     for (final d in data.drivers) ...[const SizedBox(height: 10), _driverCard(d)],
@@ -256,7 +256,7 @@ class _AdminShellState extends State<AdminShell> {
               Text(d.name, style: ts(16, weight: FontWeight.w800, color: C.navy)),
               Text(d.lineName, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(12, color: C.muted)),
               Text(d.phone, textDirection: TextDirection.ltr, style: ts(12, color: C.muted)),
-              Text(d.onRoad ? 'بالطريق' : 'ما بدأ رحلة',
+              Text(d.onRoad ? 'على الطريق' : 'مش طالع هلأ',
                   style: ts(12, weight: FontWeight.w800, color: d.onRoad ? C.teal : C.muted)),
             ]),
           ),
@@ -269,7 +269,7 @@ class _AdminShellState extends State<AdminShell> {
             tooltip: 'احذف ${d.name}',
             icon: const Icon(Icons.delete_outline_rounded, color: C.muted, size: 21),
             onPressed: () async {
-              if (await _confirm(context, 'تحذف ${d.name}؟ ورح ينمسح سجل رحلاته من التقارير.', 'احذف')) {
+              if (await _confirm(context, 'بدك تحذف ${d.name}؟ رحلاته كلها رح تنمسح من التقارير.', 'احذف')) {
                 await _change(() => state.backend.adminDeleteDriver(_token, d.id));
               }
             },
@@ -315,7 +315,7 @@ class _AdminShellState extends State<AdminShell> {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
             child: Text(
-                stations.isEmpty ? 'لسا ما في محطات. ضيف أول محطة' : 'من الانطلاق للشغل. اسحب عشان ترتّب',
+                stations.isEmpty ? 'لسا ما في محطات. ضيف أول محطة' : 'مرتّبة من أول الخط لآخره. اسحب المحطة لتغيّر مكانها بالترتيب',
                 style: ts(13, color: C.muted)),
           ),
           Expanded(
@@ -358,7 +358,7 @@ class _AdminShellState extends State<AdminShell> {
           tooltip: 'احذف ${s.name}',
           icon: const Icon(Icons.delete_outline_rounded, color: C.muted, size: 21),
           onPressed: () async {
-            if (await _confirm(context, 'تحذف ${s.name}؟', 'احذف')) {
+            if (await _confirm(context, 'بدك تحذف «${s.name}»؟', 'احذف')) {
               await _change(() => state.backend.adminDeleteStation(_token, s.id));
             }
           },
@@ -426,7 +426,7 @@ class _AddDriverScreenState extends State<AddDriverScreen> {
           const SizedBox(height: 14),
           Labeled('رقم موبايله', DigitsField(key: const Key('driver-phone'), controller: _phone, hint: '05X XXX XXXX', maxLength: 15)),
           const SizedBox(height: 16),
-          Text('أي خط؟', style: ts(13, weight: FontWeight.w700, color: C.muted)),
+          Text('على أي خط؟', style: ts(13, weight: FontWeight.w700, color: C.muted)),
           for (final l in widget.lines) ...[
             const SizedBox(height: 8),
             Material(
@@ -470,7 +470,7 @@ class DriverCodesScreen extends StatelessWidget {
         Expanded(
           child: BigButton('انسخ', color: C.bg, height: 46, onTap: () {
             unawaited(Clipboard.setData(ClipboardData(text: code)));
-            toast(context, 'انتسخ');
+            toast(context, 'نسخنا');
           }),
         ),
         const SizedBox(width: 10),
@@ -482,10 +482,10 @@ class DriverCodesScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ArtPage(
-        header: PageHeader('انضم $name', onBack: () => Navigator.pop(context)),
+        header: PageHeader('ضفنا $name', onBack: () => Navigator.pop(context)),
         footer: MediaQuery.sizeOf(context).height >= 700,
         children: [
-          Text('$lineName. رمز دخول السواق (إله لحاله، وما رح يظهر مرة تانية)',
+          Text('$lineName. ابعت رمز الدخول للسواق هلأ، لأنه ما رح يبين مرة تانية',
               textAlign: TextAlign.center, style: ts(13, weight: FontWeight.w700, color: C.muted)),
           const SizedBox(height: 8),
           Container(
@@ -572,10 +572,10 @@ class _AddStationScreenState extends State<AddStationScreen> {
         content: SingleChildScrollView(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
             Text(
-                'من شركة Esri، ومجانية لحد مليونين مربع بالشهر. بدها مفتاح من حسابك:\n'
+                'الصور من شركة Esri، ومجانية للاستعمال العادي. بدها مفتاح من حسابك:\n'
                 '١. افتح location.arcgis.com واعمل حساب مجاني.\n'
-                '٢. اعمل API key بصلاحية Basemaps.\n'
-                '٣. الصقه هون. بضل على هالموبايل بس.',
+                '٢. اعمل API key وعلّم صلاحيات Basemaps.\n'
+                '٣. الصقه هون. المفتاح بضل على موبايلك بس.',
                 style: ts(14)),
             const SizedBox(height: 10),
             TextField(
@@ -625,9 +625,9 @@ class _AddStationScreenState extends State<AddStationScreen> {
         _picked = true;
       });
       _map.move(_point, 17);
-      toast(context, 'أخدنا مكانك، دقته حوالي ${p.accuracy.round()} متر');
+      toast(context, 'أخدنا مكانك، ودقته حوالي ${p.accuracy.round()} متر');
     } on Exception {
-      if (mounted) toast(context, 'ما قدرنا ناخد الموقع. جرّب برا تحت السما');
+      if (mounted) toast(context, 'ما قدرنا نحدد مكانك. اطلع على مكان مكشوف وجرّب');
     } finally {
       if (mounted) setState(() => _locating = false);
     }
@@ -639,7 +639,7 @@ class _AddStationScreenState extends State<AddStationScreen> {
       return;
     }
     if (!_picked) {
-      toast(context, 'حرّك الخريطة لمكان المحطة، أو اكبس «من مكاني هلأ»');
+      toast(context, 'حرّك الخريطة لمكان المحطة، أو اكبس «خذ مكاني»');
       return;
     }
     setState(() => _busy = true);
@@ -754,7 +754,7 @@ class _AddStationScreenState extends State<AddStationScreen> {
                 if (_failed)
                   Positioned(
                     bottom: 30,
-                    child: Tag('في أجزاء ما تحمّلت. اكبس لتعيد', background: C.amberBg, onTap: _retry),
+                    child: Tag('في قطع من الخريطة ما وصلت. اكبس لتجيبها', background: C.amberBg, onTap: _retry),
                   ),
               ]),
             )
@@ -768,7 +768,7 @@ class _AddStationScreenState extends State<AddStationScreen> {
               const SizedBox(height: 10),
               Labeled('اسم المحطة', TextField(key: const Key('station-name'), controller: _name)),
               const SizedBox(height: 10),
-              TextLink(_locating ? 'عم ناخد الموقع...' : 'أنا واقف عند المحطة، خذ مكاني',
+              TextLink(_locating ? 'عم نحدد مكانك...' : 'أنا واقف عند المحطة، خذ مكاني',
                   color: C.navy, onTap: _locating ? () {} : _fromMyLocation),
               const SizedBox(height: 4),
               BigButton(_busy ? 'لحظة...' : 'احفظ المحطة', color: C.navy, textColor: C.white, onTap: _busy ? null : _save),
@@ -833,7 +833,7 @@ class _SmsTextsScreenState extends State<SmsTextsScreen> {
       ),
       const SizedBox(height: 4),
       Text(
-        parts == 1 ? '${text.length} حرف: رسالة وحدة' : '${text.length} حرف: بتنحسب $parts رسائل لكل موظف',
+        parts == 1 ? '${text.length} حرف: رسالة وحدة' : '${text.length} حرف: بتنحسب ${parts == 2 ? 'رسالتين' : '$parts رسائل'} على كل موظف',
         style: ts(13, weight: FontWeight.w700, color: parts == 1 ? C.muted : C.coralDark),
       ),
     ]);
@@ -844,11 +844,11 @@ class _SmsTextsScreenState extends State<SmsTextsScreen> {
         header: PageHeader('نصوص الرسائل', onBack: () => Navigator.pop(context)),
         footer: false,
         children: [
-          _field('لما ينطلق الباص', const Key('sms-start'), _start, kSmsStartDefault),
+          _field('لما يطلع الباص', const Key('sms-start'), _start, kSmsStartDefault),
           const SizedBox(height: 18),
           _field('لما الباص يخرب', const Key('sms-broken'), _broken, kSmsBrokenDefault),
           const SizedBox(height: 12),
-          Text('الرسالة العربية الواحدة 70 حرف. إذا فضّيت الخانة برجع النص الأصلي.', style: ts(13, color: C.muted)),
+          Text('الرسالة العربي الوحدة 70 حرف، وإذا زادت بتنحسب أكتر من رسالة. إذا مسحت النص، بيرجع النص الأصلي.', style: ts(13, color: C.muted)),
           const Spacer(),
           const SizedBox(height: 16),
           BigButton(_busy ? 'لحظة...' : 'احفظ', color: C.navy, textColor: C.white, onTap: _busy ? null : _save),

@@ -36,7 +36,7 @@ class _JoinScreenState extends State<JoinScreen> {
 
   Future<void> _join() async {
     if (_code.text.length != kEmployeeCodeLength) {
-      setState(() => _error = 'الكود $kEmployeeCodeLength أرقام');
+      setState(() => _error = 'الكود لازم يكون $kEmployeeCodeLength أرقام');
       return;
     }
     setState(() {
@@ -46,7 +46,7 @@ class _JoinScreenState extends State<JoinScreen> {
     try {
       await widget.state.join(_code.text);
     } on NetworkException {
-      if (mounted) setState(() => _error = 'ما في نت. جرّب لما يرجع');
+      if (mounted) setState(() => _error = 'ما في نت. جرّب لما يرجع النت');
     } on BackendException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
@@ -130,7 +130,7 @@ class _JoinScreenState extends State<JoinScreen> {
                   Text('شغّال حتى على النت الضعيف',
                       textAlign: TextAlign.center, style: ts(14, weight: FontWeight.w800, color: C.teal)),
                   const SizedBox(height: 12),
-                  Text('دخّل كود السواق ($kEmployeeCodeLength أرقام، مرة وحدة)',
+                  Text('اكتب كود السواق، $kEmployeeCodeLength أرقام، مرة وحدة وبس',
                       textAlign: TextAlign.center, style: ts(13, weight: FontWeight.w700, color: C.muted)),
                   const SizedBox(height: 10),
                   _boxes(),

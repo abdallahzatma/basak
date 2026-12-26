@@ -29,6 +29,19 @@ class MainActivity : FlutterActivity() {
                         Alerts.show(context, call.argument<String>("title") ?: "", call.argument<String>("text") ?: "")
                         result.success(null)
                     }
+                    "notice" -> {
+                        Alerts.notice(context, call.argument<String>("title") ?: "", call.argument<String>("text") ?: "")
+                        result.success(null)
+                    }
+                    "shiftAlarm" -> {
+                        ShiftAlarm.save(
+                            context,
+                            call.argument<List<Int>>("times") ?: emptyList(),
+                            call.argument<List<Int>>("days") ?: emptyList(),
+                            call.argument<Int>("lead") ?: 30,
+                        )
+                        result.success(null)
+                    }
                     "clearAlert" -> {
                         Alerts.clear(context)
                         result.success(null)

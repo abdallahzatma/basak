@@ -4,6 +4,7 @@ import 'package:basak/core/arabic.dart';
 import 'package:basak/core/station_detector.dart';
 import 'package:basak/core/eta.dart';
 import 'package:basak/core/report.dart';
+import 'package:basak/core/shift.dart';
 import 'package:basak/core/sms_text.dart';
 import 'package:basak/driver/device_guard.dart';
 import 'package:basak/driver/location_source.dart';
@@ -36,6 +37,9 @@ class FakeGuard extends AlwaysOnGuard {
   Future<bool> gpsOn() async => gps;
   @override
   Future<bool> dataOn() async => data;
+  LocationIssue? issue;
+  @override
+  Future<LocationIssue?> locationIssue() async => gps ? issue : LocationIssue.off;
   @override
   Future<void> alert(String title, String text) async => alerts.add(title);
 }
@@ -187,13 +191,32 @@ void main() {
       await rider.refresh();
       expect(rider.phase, RiderPhase.broken);
       expect(rider.snapshot!.brokenText, 'الباص معطل اليوم');
-      // رحلة جديدة بتلغي العطل.
-      await again.start();
-      await again.flush();
+      // «الباص تصلّح» بيلغي العطل، حتى لو النت قاطع ساعتها.
+      backend.offline = true;
+      await again.fixBreakdown();
+      expect(again.brokenAt, isNull);
+      expect(again.fixPending, isTrue);
+      backend.offline = false;
+      again.dispose();
+      final fixed = make();
+      await fixed.load();
+      expect(fixed.fixPending, isFalse);
+      await rider.refresh();
+      expect(rider.phase, isNot(RiderPhase.broken));
+      final today = DateTime.now();
+      final month = DateTime(today.year, today.month);
+      final report = await backend.adminReport('admin', month, DateTime(today.year, today.month + 1, 0));
+      expect(report.breakdowns.single.fixedAt, isNotNull);
+      // وممكن يخرب كمان مرة، ورحلة جديدة بتلغي العطل لحالها.
+      await fixed.reportBreakdown();
+      await rider.refresh();
+      expect(rider.phase, RiderPhase.broken);
+      await fixed.start();
+      await fixed.flush();
       await rider.refresh();
       expect(rider.phase, RiderPhase.live);
-      await again.end();
-      again.dispose();
+      await fixed.end();
+      fixed.dispose();
       rider.dispose();
     });
 
@@ -308,7 +331,7 @@ void main() {
       expect(stats.stations.map((s) => s.name), ['أ', 'ب']);
       expect(stats.stations.first.usualMinute, 7 * 60 + 1);
       expect(stats.stations.first.late, 1);
-      final csv = reportCsv(AdminReport(trips: [trip(1, 0)], breakdowns: [(driver: 's', at: DateTime(2026, 12, 2, 6))]));
+      final csv = reportCsv(AdminReport(trips: [trip(1, 0)], breakdowns: [(driver: 's', at: DateTime(2026, 12, 2, 6), fixedAt: null)]));
       expect(csv.split('\n'), hasLength(5));
       expect(csv, contains('2026-12-01,s,l,ب,07:10'));
     });
@@ -342,6 +365,46 @@ void main() {
     final after = (await backend.adminOverview('admin')).lines.first.stations;
     expect(after.map((s) => s.id), before.map((s) => s.id));
     expect((after[2].name, after[2].lat, after[2].lng), ('دوار', 31.91, 35.21));
+  });
+
+  test('location must be real and allowed', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final backend = DemoBackend(prefs);
+    final guard = FakeGuard()..issue = LocationIssue.denied;
+    final c = TripController(
+        backend: backend,
+        prefs: prefs,
+        token: 'driver:d1',
+        sourceFor: (_) => NoLocation(),
+        guard: () => guard);
+    await c.load();
+    await c.start();
+    expect(c.running, isFalse);
+    expect(c.blocker, LocationIssue.denied);
+    guard.issue = null;
+    await c.start();
+    expect(c.running, isTrue);
+    expect(c.blocker, isNull);
+    final s = c.trip!.stations.first;
+    await c.onFix(Fix(s.lat, s.lng, 5, DateTime.now(), mock: true));
+    expect(c.blocker, LocationIssue.mock);
+    expect(c.trip!.lastFix, isNull);
+    await c.onFix(Fix(s.lat, s.lng, 5, DateTime.now()));
+    expect(c.blocker, isNull);
+    expect(c.trip!.lastFix, isNotNull);
+    c.dispose();
+  });
+
+  test('shift alarm rings before the next shift on a work day', () {
+    const plan = ShiftPlan(on: true, evening: 15 * 60);
+    // 2026-12-24 خميس.
+    expect(plan.next(DateTime(2026, 12, 24, 5)), DateTime(2026, 12, 24, 6, 30));
+    expect(plan.next(DateTime(2026, 12, 24, 6, 30)), DateTime(2026, 12, 24, 14, 30));
+    // بعد دوام الخميس: الجمعة عطلة، فالسبت.
+    expect(plan.next(DateTime(2026, 12, 24, 16)), DateTime(2026, 12, 26, 6, 30));
+    expect(const ShiftPlan().next(DateTime(2026, 12, 24)), isNull);
+    expect(ShiftPlan.fromJson(plan.toJson()).times, [420, 900]);
   });
 
   test('arabic helpers', () {

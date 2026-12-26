@@ -28,9 +28,9 @@ class PickStopView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ArtPage(
-        header: PageHeader('وين بتستنى؟', onBack: onBack),
+        header: PageHeader('وين محطتك؟', onBack: onBack),
         children: [
-          Text('عشان أحسبلك متى بيوصلك', style: ts(14, color: C.muted)),
+          Text('عشان نحكيلك متى بيوصلك الباص', style: ts(14, color: C.muted)),
           const SizedBox(height: 12),
           for (final (i, s) in stations.indexed)
             StopRow(

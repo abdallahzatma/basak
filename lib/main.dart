@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +12,7 @@ import 'backend/demo_backend.dart';
 import 'backend/supabase_backend.dart';
 import 'config.dart';
 import 'models.dart';
+import 'push.dart';
 import 'screens/admin_screens.dart';
 import 'screens/driver_screens.dart';
 import 'screens/join_screen.dart';
@@ -23,6 +26,7 @@ Future<void> main() async {
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(['Tajawal'], await rootBundle.loadString('assets/fonts/OFL.txt'));
   });
+  unawaited(initPush());
   final prefs = await SharedPreferences.getInstance();
   final Backend backend = kDemoMode ? DemoBackend(prefs) : SupabaseBackend(kSupabaseUrl, kSupabaseAnonKey);
   runApp(BasakApp(state: AppState(backend, prefs)));

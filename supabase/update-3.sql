@@ -45,7 +45,7 @@ begin
     if found then
       select jsonb_agg(fcm_token) into tokens from riders where driver_id = d.id and fcm_token is not null;
       if tokens is not null then
-        result := result || jsonb_build_object('title', 'تحرّك الباص',
+        result := result || jsonb_build_object('title', 'الباص طلع',
           'body', (select name from lines where id = d.line_id), 'tokens', tokens);
       end if;
     end if;
@@ -66,8 +66,8 @@ begin
       select jsonb_agg(fcm_token) into tokens from riders
        where driver_id = d.id and push_station = s.next_id and fcm_token is not null;
       if tokens is not null then
-        result := result || jsonb_build_object('title', 'محطتك الجاية، جهّز حالك',
-          'body', 'الباص وصل ' || s.name, 'tokens', tokens);
+        result := result || jsonb_build_object('title', 'الباص قرّب، جهّز حالك',
+          'body', 'وصل ' || s.name || '، ومحطتك بعدها', 'tokens', tokens);
       end if;
     end if;
   end loop;
