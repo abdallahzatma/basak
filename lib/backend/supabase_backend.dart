@@ -10,16 +10,21 @@ import 'backend.dart';
 
 /// بيكلم دوال قاعدة البيانات (supabase/schema.sql) بطلبات HTTP صغيرة.
 class SupabaseBackend implements Backend {
-  SupabaseBackend(this.url, this.anonKey, {http.Client? client, this.timeout = const Duration(seconds: 20)})
-      : _client = client ?? defaultClient();
+  SupabaseBackend(this.url, this.anonKey, {http.Client? client, this.timeout = const Duration(seconds: 20), this.maxTimeout = const Duration(seconds: 90)})
+      : _client = client ?? defaultClient(),
+        _patience = timeout;
 
   /// بنخلي الاتصال مفتوح بين الطلبات: فتح اتصال HTTPS جديد بكلف حوالي 5 كيلو
   /// من الحزمة، أكتر من الطلب نفسه. الافتراضي 15 ثانية وما بكفي لمدد 30 و60.
   static http.Client defaultClient() => IOClient(HttpClient()
     ..idleTimeout = const Duration(seconds: 120)
-    ..connectionTimeout = const Duration(seconds: 12));
+    ..connectionTimeout = const Duration(seconds: 90));
 
+  /// على نت ميت تقريباً، فتح الاتصال لحاله بياخد أكتر من 20 ثانية. بعد كل
+  /// انتهاء مهلة بنصبر أكتر، وأول ما ينجح طلب بنرجع للمهلة العادية.
   final Duration timeout;
+  final Duration maxTimeout;
+  Duration _patience;
 
   final String url;
   final String anonKey;
@@ -29,7 +34,11 @@ class SupabaseBackend implements Backend {
     final http.Response res;
     // إذا النت علّق بنلغي الطلب نفسه، مش بس بنبطل نستناه.
     final abort = Completer<void>();
-    final timer = Timer(timeout, abort.complete);
+    final timer = Timer(_patience, () {
+      final longer = _patience * 2;
+      _patience = longer > maxTimeout ? maxTimeout : longer;
+      abort.complete();
+    });
     try {
       final request = http.AbortableRequest('POST', Uri.parse('$url/rest/v1/rpc/$fn'), abortTrigger: abort.future)
         ..followRedirects = false
@@ -41,6 +50,7 @@ class SupabaseBackend implements Backend {
         })
         ..body = jsonEncode(args);
       res = await http.Response.fromStream(await _client.send(request));
+      _patience = timeout;
     } catch (_) {
       throw NetworkException();
     } finally {
