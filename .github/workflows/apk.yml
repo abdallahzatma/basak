@@ -22,8 +22,11 @@ jobs:
       - run: flutter pub get
       - run: flutter test
       # config.json فيه رابط Supabase والمفتاح العام (مش سري).
+      # تحميل Gradle من النت بيفشل أحياناً: بنعيد المحاولة مرة.
       - name: Build
-        run: flutter build apk --release --split-per-abi --dart-define-from-file=config.json
+        run: |
+          build() { flutter build apk --release --split-per-abi --dart-define-from-file=config.json; }
+          build || { sleep 90; build; }
       - uses: actions/upload-artifact@v4
         with:
           name: basak-apk
