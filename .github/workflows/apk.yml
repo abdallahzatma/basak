@@ -19,12 +19,9 @@ jobs:
           echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
       - run: flutter pub get
       - run: flutter test
-      # بدون المتغيرات بينبني بوضع التجربة.
+      # config.json فيه رابط Supabase والمفتاح العام (مش سري).
       - name: Build
-        env:
-          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
-        run: flutter build apk --release --split-per-abi --dart-define=SUPABASE_URL="$SUPABASE_URL" --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+        run: flutter build apk --release --split-per-abi --dart-define-from-file=config.json
       - uses: actions/upload-artifact@v4
         with:
           name: basak-apk

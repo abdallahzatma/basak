@@ -4,6 +4,8 @@
 
 ## التشغيل بوضع التجربة (بدون سيرفر)
 
+وضع التجربة بشتغل بس إذا بنيت بدون `config.json`.
+
 بدك Flutter 3.50 أو أحدث وAndroid Studio (بجيب Android SDK).
 
 ```
@@ -19,22 +21,25 @@ flutter run
 - السواق بوضع التجربة بيمشي على المحطات لحاله (محاكاة). لتجربة GPS الحقيقي طفي «محاكاة الحركة» من الإعدادات، وضيف محطات حواليك من حساب المسؤول.
 - البيانات مش مشتركة بين موبايلين بهالوضع.
 
-ملف تطبيق للتجربة: `flutter build apk --release --split-per-abi`، وبطلع بـ `build/app/outputs/flutter-apk/`. أغلب الموبايلات بدها `app-arm64-v8a-release.apk`، والقديمة `app-armeabi-v7a-release.apk`. النسخة موقعة بمفتاح تجربة، فإذا بنيت نسخة جديدة من جهاز تاني لازم تحذف القديمة أول.
+ملف التطبيق من أي أمر بناء بطلع بـ `build/app/outputs/flutter-apk/`. أغلب الموبايلات بدها `app-arm64-v8a-release.apk`، والقديمة `app-armeabi-v7a-release.apk`. النسخة موقعة بمفتاح تجربة، فإذا بنيت نسخة جديدة من جهاز تاني لازم تحذف القديمة أول.
 
-## الربط بالسيرفر (Supabase)
+## السيرفر (Supabase)
 
-1. اعمل حساب ومشروع على supabase.com.
-2. افتح SQL Editor، الصق محتوى `supabase/schema.sql` كله وشغّله مرة وحدة.
-3. اعمل حساب المسؤول (رقم موبايلك ورمز من 6 أرقام بتختاره):
-   `select basak.create_admin('05XXXXXXXX', 'XXXXXX');`
-4. انسخ `config.example.json` لملف اسمه `config.json`، وحط فيه رابط المشروع والمفتاح العام (publishable أو anon). **لا تحط أبداً مفتاح service_role أو secret.**
-5. ابني: `flutter build apk --release --split-per-abi --dart-define-from-file=config.json`
+المشروع جاهز، و`supabase/schema.sql` متطبق عليه. رابطه ومفتاحه العام بملف `config.json`. **لا تحط أبداً مفتاح service_role أو secret.**
+
+الباقي عليك: حساب المسؤول. من SQL Editor بلوحة Supabase (رقم موبايلك ورمز من 6 أرقام بتختاره):
+
+```
+select basak.create_admin('05XXXXXXXX', 'XXXXXX');
+```
 
 بعدها: المسؤول بضيف خط ومحطاته والسواقين، والتطبيق بيعطي لكل سواق رمز دخول وكود للموظفين.
 
-## البناء على GitHub بدل جهازك
+## البناء
 
-إذا رفعت الكود على مستودع GitHub، ملف `.github/workflows/apk.yml` ببني الـ APK وبتلاقيه بصفحة Actions باسم `basak-apk`. للربط بالسيرفر ضيف متغيرين `SUPABASE_URL` و`SUPABASE_ANON_KEY` من إعدادات المستودع (Variables).
+متصل بالسيرفر: `flutter build apk --release --split-per-abi --dart-define-from-file=config.json`
+
+ملف `.github/workflows/apk.yml` ببني نفس الشي على GitHub، وبتلاقي الـ APK بصفحة Actions باسم `basak-apk`.
 
 ## النت الضعيف
 
