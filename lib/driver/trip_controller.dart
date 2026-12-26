@@ -444,6 +444,9 @@ class TripController extends ChangeNotifier {
     }
     if (trip != null) {
       // التطبيق تسكر والرحلة شغالة: بنكمل.
+      // مهلة جديدة قبل ما نعتبر الباص واقف.
+      final fix = trip!.lastFix;
+      if (fix != null) _moved = (lat: fix.lat, lng: fix.lng, at: _now());
       final source = sourceFor(trip!.stations);
       error = await _prepare(source);
       if (error == null && trip != null) _listen(source);
@@ -492,8 +495,9 @@ class TripController extends ChangeNotifier {
     } else {
       return;
     }
+    // الإشعار قبل الإرسال، عشان ما يتأخر على نت ضعيف.
+    unawaited(guard.notice('انتهت الرحلة لحالها', '$reason، ووقفنا إرسال موقعك'));
     await end();
-    await guard.notice('انتهت الرحلة لحالها', '$reason، ووقفنا إرسال موقعك');
   }
 
   Future<void> refreshHome() async {
@@ -539,7 +543,7 @@ class TripController extends ChangeNotifier {
       trip = LocalTrip(id: const Uuid().v4(), startedAt: _now(), stations: List.of(h.stations));
       await _save();
       // طالما بدأت رحلة، معناه الباص ماشي.
-      if (brokenAt != null) await fixBreakdown(tell: false);
+      if (brokenAt != null) unawaited(fixBreakdown(tell: false));
       final round = _recentRound ?? trip!.id;
       sms.newTrip(round);
       if (smsOn) {
