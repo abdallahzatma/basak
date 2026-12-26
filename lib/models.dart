@@ -1,20 +1,26 @@
 import 'core/sms_text.dart';
 
 class Station {
-  const Station({required this.id, required this.name, required this.lat, required this.lng});
+  const Station({required this.id, required this.name, required this.lat, required this.lng, this.arrive, this.depart});
+
+  /// الموعد بالجدول (دقايق من نص الليل): متى بيوصل الباص ومتى بيطلع.
+  final int? arrive;
+  final int? depart;
 
   final String id;
   final String name;
   final double lat;
   final double lng;
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'lat': lat, 'lng': lng};
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'lat': lat, 'lng': lng, 'arrive': arrive, 'depart': depart};
 
   factory Station.fromJson(Map<String, dynamic> j) => Station(
         id: j['id'] as String,
         name: j['name'] as String,
         lat: (j['lat'] as num).toDouble(),
         lng: (j['lng'] as num).toDouble(),
+        arrive: (j['arrive'] as num?)?.toInt(),
+        depart: (j['depart'] as num?)?.toInt(),
       );
 }
 
@@ -49,10 +55,14 @@ class DriverHome {
     required this.stations,
     this.smsStart = kSmsStartDefault,
     this.smsBroken = kSmsBrokenDefault,
+    this.reportMin,
   });
 
   final String smsStart;
   final String smsBroken;
+
+  /// متى لازم يكون السواق موجود (دقايق من نص الليل)، حسب المسؤول.
+  final int? reportMin;
 
   final String driverName;
   final String lineName;
@@ -66,6 +76,7 @@ class DriverHome {
         'stations': [for (final s in stations) s.toJson()],
         'sms_start': smsStart,
         'sms_broken': smsBroken,
+        'report_min': reportMin,
       };
 
   factory DriverHome.fromJson(Map<String, dynamic> j) => DriverHome(
@@ -75,6 +86,7 @@ class DriverHome {
         stations: stationsFromJson(j['stations']),
         smsStart: j['sms_start'] as String? ?? kSmsStartDefault,
         smsBroken: j['sms_broken'] as String? ?? kSmsBrokenDefault,
+        reportMin: (j['report_min'] as num?)?.toInt(),
       );
 }
 
@@ -152,7 +164,15 @@ class RiderSnapshot {
     this.typical = const [],
     this.brokenAt,
     this.brokenText,
+    this.smsOn,
+    this.smsListed,
   });
+
+  /// رسائل السواق مفعّلة؟ null يعني ما بنعرف.
+  final bool? smsOn;
+
+  /// رقم هالموظف لسا بقائمة السواق؟
+  final bool? smsListed;
 
   /// السواق بلّغ اليوم إنه الباص خربان.
   final DateTime? brokenAt;
@@ -173,6 +193,8 @@ class RiderSnapshot {
         'typical': typical,
         'broken_at': brokenAt?.toUtc().toIso8601String(),
         'broken_text': brokenText,
+        'sms_on': smsOn,
+        'sms_listed': smsListed,
         'now': serverNow.toUtc().toIso8601String(),
         'line_name': lineName,
         'version': version,
@@ -189,6 +211,8 @@ class RiderSnapshot {
         typical: [for (final s in (j['typical'] as List? ?? const [])) (s as num?)?.toInt()],
         brokenAt: j['broken_at'] == null ? null : DateTime.parse(j['broken_at'] as String),
         brokenText: j['broken_text'] as String?,
+        smsOn: j['sms_on'] as bool?,
+        smsListed: j['sms_listed'] as bool?,
       );
 }
 
@@ -231,14 +255,18 @@ class SyncBatch {
 }
 
 class AdminLine {
-  const AdminLine({required this.id, required this.name, required this.stations});
+  const AdminLine({required this.id, required this.name, required this.stations, this.reportMin});
 
   final String id;
   final String name;
   final List<Station> stations;
+  final int? reportMin;
 
-  factory AdminLine.fromJson(Map<String, dynamic> j) =>
-      AdminLine(id: j['id'] as String, name: j['name'] as String, stations: stationsFromJson(j['stations']));
+  factory AdminLine.fromJson(Map<String, dynamic> j) => AdminLine(
+      id: j['id'] as String,
+      name: j['name'] as String,
+      stations: stationsFromJson(j['stations']),
+      reportMin: (j['report_min'] as num?)?.toInt());
 }
 
 class AdminDriver {

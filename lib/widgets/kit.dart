@@ -49,7 +49,9 @@ class Tag extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(30),
-          child: Padding(
+          child: Container(
+            // إذا بتنكبس، لازم تكون كبيرة على الإصبع.
+            constraints: BoxConstraints(minHeight: onTap == null ? 0 : 40),
             padding: EdgeInsets.symmetric(horizontal: size, vertical: size / 3.5),
             child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
               if (dot != null) ...[

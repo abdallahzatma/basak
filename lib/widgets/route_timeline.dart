@@ -15,7 +15,15 @@ class RouteTimeline extends StatelessWidget {
     this.stale = false,
     this.dark = false,
     this.note,
+    this.eta,
+    this.status = true,
   });
+
+  /// عمود «الجاية/لسا»: ما إله معنى بجدول المواعيد بدون رحلة.
+  final bool status;
+
+  /// تقدير الوصول للمحطات اللي لسا، أثناء الرحلة.
+  final DateTime? Function(int index)? eta;
 
   final List<Station> stations;
   final int lastReached;
@@ -43,6 +51,8 @@ class RouteTimeline extends StatelessWidget {
     final last = i == stations.length - 1;
     final time = passed ? timeAt(i) : null;
     final extra = note?.call(i);
+    final schedule = scheduleText(stations[i].arrive, stations[i].depart);
+    final expected = passed ? null : eta?.call(i);
     return IntrinsicHeight(
       child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         SizedBox(
@@ -93,17 +103,22 @@ class RouteTimeline extends StatelessWidget {
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: last ? 30 : 48),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(stations[i].name,
+              Text(last && stations.length > 1 ? '${stations[i].name} (مقر العمل)' : stations[i].name,
                   style: ts(16, weight: passed || next ? FontWeight.w700 : FontWeight.w400, color: passed || next ? ink : sub)),
-              if (extra != null) Text(extra, style: ts(12, weight: FontWeight.w700, color: dark ? C.bus : const Color(0xFF8A5A00))),
+              if (schedule != null) Text(schedule, style: ts(13, color: sub)),
+              if (extra != null) Text(extra, style: ts(13, weight: FontWeight.w700, color: dark ? C.bus : const Color(0xFF8A5A00))),
             ]),
           ),
         ),
         const SizedBox(width: 10),
-        passed
+        !status
+            ? const SizedBox.shrink()
+            : passed
             ? Text(time == null ? '—' : clock(time, period: false),
                 textDirection: TextDirection.ltr, style: ts(15, weight: FontWeight.w700, color: ink))
-            : Text(next ? 'الجاية' : 'لسا', style: ts(13, color: sub)),
+            : expected != null
+                ? Text('تقريباً ${clock(expected, period: false)}', style: ts(13, weight: FontWeight.w700, color: ink))
+                : Text(next ? 'الجاية' : 'لسا', style: ts(13, color: sub)),
       ]),
     );
   }

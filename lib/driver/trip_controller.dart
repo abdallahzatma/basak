@@ -7,6 +7,8 @@ import 'package:uuid/uuid.dart';
 
 import '../backend/backend.dart';
 import '../config.dart';
+import '../core/geo.dart';
+import '../core/phone.dart';
 import '../core/shift.dart';
 import '../core/sms_text.dart';
 import '../core/station_detector.dart';
@@ -85,6 +87,7 @@ class TripController extends ChangeNotifier {
     DeviceGuard Function()? guard,
     DateTime Function()? now,
     this.smsGap = kSmsGap,
+    this.smsRetry = kSmsRetry,
     this.push = false,
   })  : owner = owner ?? token,
         _guard = guard ?? AlwaysOnGuard.new,
@@ -109,6 +112,7 @@ class TripController extends ChangeNotifier {
 
   /// الفاصل بين رسالة والتانية.
   final Duration smsGap;
+  final Duration smsRetry;
 
   final Backend backend;
   final SharedPreferences prefs;
@@ -163,7 +167,9 @@ class TripController extends ChangeNotifier {
 
   // ---------- رسائل SMS من موبايل السواق ----------
 
-  late final SmsOutbox sms = SmsOutbox(prefs, owner, () => guard, now: _now, gap: smsGap)..onChange = _notify;
+  late final SmsOutbox sms = SmsOutbox(prefs, owner, () => guard,
+      now: _now, gap: smsGap, retry: smsRetry, sim: () => simMissing ? null : sim)
+    ..onChange = _notify;
 
   String get _smsListKey => 'sms_list:$owner';
 
@@ -181,9 +187,69 @@ class TripController extends ChangeNotifier {
     await prefs.setBool('sms_on:$owner', value);
     if (!value) sms.clear();
     _notify();
-    if (value) await refreshSms();
+    await _sendSmsState();
+    if (value) {
+      await refreshSms();
+      await refreshSims();
+    }
     return true;
   }
+
+  /// الرسائل مفعّلة بس أندرويد سحب الإذن.
+  bool smsNoPermission = false;
+
+  /// بنخبر السيرفر، عشان الموظف ما يستنى رسالة ما رح تيجي.
+  Future<void> _sendSmsState() async {
+    smsNoPermission = smsOn && !await guard.smsAllowed();
+    try {
+      await backend.driverSmsState(token, smsOn && !smsNoPermission);
+    } on NetworkException {
+      // بنعيدها لما ينفتح التطبيق أو تبدأ رحلة.
+    } on AuthException {
+      expired = true;
+    } on BackendException catch (e) {
+      debugPrint('sms state: ${e.message}');
+    }
+    _notify();
+  }
+
+  // ---------- الشريحة ----------
+
+  List<SimInfo> sims = const [];
+
+  int? get sim => prefs.getInt('sms_sim:$owner');
+
+  /// الشريحة المختارة مش موجودة بالموبايل.
+  bool get simMissing => sim != null && sims.isNotEmpty && !sims.any((s) => s.id == sim);
+
+  Future<void> setSim(int? id) async {
+    if (id == null) {
+      await prefs.remove('sms_sim:$owner');
+    } else {
+      await prefs.setInt('sms_sim:$owner', id);
+    }
+    _notify();
+  }
+
+  Future<void> refreshSims({bool ask = false}) async {
+    sims = await guard.sims(ask: ask);
+    _notify();
+  }
+
+  // ---------- جولة رسائل الانطلاق ----------
+
+  String get _roundKey => 'sms_round:$owner';
+
+  /// آخر جولة رسائل انطلاق، إذا لسا قريبة: إعادة بدء الرحلة ما بتبعت مرة تانية.
+  String? get _recentRound {
+    final saved = prefs.getString(_roundKey)?.split('|');
+    if (saved == null || saved.length != 2) return null;
+    final at = DateTime.tryParse(saved[1]);
+    return at != null && _now().difference(at) < kSmsRepeatGuard ? saved[0] : null;
+  }
+
+  /// كبسة «ابدأ» رح تبعت رسائل لهالعدد من الموظفين.
+  int get startSmsCount => smsOn && _recentRound == null ? smsSubs.length : 0;
 
   Future<void> refreshSms() async {
     try {
@@ -229,6 +295,7 @@ class TripController extends ChangeNotifier {
     await prefs.setBool(_brokenPendingKey, true);
     _fixRetry?.cancel();
     await prefs.setBool(_fixPendingKey, false);
+    await prefs.remove(_roundKey);
     _notify();
     await end();
     // بنجيب آخر قائمة ونص إذا النت بيسمح، وإلا المحفوظين.
@@ -266,13 +333,23 @@ class TripController extends ChangeNotifier {
   }
 
   /// الباص تصلّح: بينشال العطل من عندك ومن عند الموظفين.
-  Future<void> fixBreakdown() async {
+  ///
+  /// [tell]: ابعت رسالة «تصلّح» للي وصلتهم رسالة العطل. لما تبدأ رحلة ما بلزم،
+  /// لأنه رسالة الانطلاق بتحكيلهم.
+  Future<void> fixBreakdown({bool tell = true}) async {
     _brokenRetry?.cancel();
+    // رسائل «الباص خربان» اللي لسا ما انبعتت ما عاد إلها لزوم.
+    if (trip == null && (sms.trip?.startsWith('broken:') ?? false)) {
+      final told = sms.reached;
+      sms.newTrip('fixed:${_now().toIso8601String()}');
+      if (tell && smsOn) {
+        sms.send([for (final s in smsSubs) if (told.contains(normalizeMobile(s.phone))) s], kSmsFixed,
+            life: const Duration(hours: 1));
+      }
+    }
     await prefs.remove(_brokenKey);
     await prefs.remove(_brokenPendingKey);
     await prefs.setBool(_fixPendingKey, true);
-    // رسائل «الباص خربان» اللي لسا ما انبعتت ما عاد إلها لزوم.
-    if (trip == null) sms.clear();
     _notify();
     await _sendFix();
   }
@@ -320,7 +397,10 @@ class TripController extends ChangeNotifier {
 
   ShiftPlan get shift {
     final s = prefs.getString(_shiftKey);
-    return s == null ? const ShiftPlan() : ShiftPlan.fromJson((jsonDecode(s) as Map).cast());
+    final plan = s == null ? const ShiftPlan() : ShiftPlan.fromJson((jsonDecode(s) as Map).cast());
+    // وقت الحضور اللي حطه المسؤول بيمشي على المنبّه.
+    final report = home?.reportMin;
+    return report == null ? plan : plan.copyWith(morning: report);
   }
 
   /// بيرجّع false إذا الإشعارات مرفوضة (المنبّه ما رح يبين).
@@ -351,13 +431,24 @@ class TripController extends ChangeNotifier {
     final t = prefs.getString(_tripKey);
     if (t != null) {
       trip = LocalTrip.fromJson((jsonDecode(t) as Map).cast());
+    }
+    if (trip != null && _isOld(trip!)) {
+      // رحلة قديمة ما خلصت (مثلاً من مبارح): بنسكرها بدل ما نكملها.
+      final old = trip!..endedAt = trip!.lastFix?.at ?? trip!.startedAt;
+      trip = null;
+      queue.add(old);
+      sms.clear();
+      await _save();
+      unawaited(guard.tripRunning(false));
+      unawaited(guard.clearAlert());
+    }
+    if (trip != null) {
       // التطبيق تسكر والرحلة شغالة: بنكمل.
       final source = sourceFor(trip!.stations);
       error = await _prepare(source);
       if (error == null && trip != null) _listen(source);
       _startTimer();
       _startWatch();
-      sms.newTrip(trip!.id);
       unawaited(sms.pump());
       // التطبيق انفتح من جديد: التنبيه القديم ما عاد إله لزوم.
       unawaited(guard.clearAlert());
@@ -370,13 +461,46 @@ class TripController extends ChangeNotifier {
     if (trip == null && queue.isNotEmpty) _startTimer();
     // رسائل ما خلصت، أو بلاغ عطل ما وصل.
     unawaited(sms.pump());
+    if (smsOn) await refreshSims();
+    await _sendSmsState();
     await _sendBreakdown();
     await _sendFix();
   }
 
+  // ---------- الرحلة المنسية ----------
+
+  bool _isOld(LocalTrip t) =>
+      _now().difference(t.lastFix?.at ?? t.startedAt) > kResumeLimit || _now().difference(t.startedAt) > kTripMax;
+
+  /// آخر مرة تحرك فيها الباص أكتر من 150 متر، ومن وين.
+  ({double lat, double lng, DateTime at})? _moved;
+
+  /// السواق نسي ينهي: بننهيها عشان ما يضل موقعه ينبعت.
+  Future<void> endIfForgotten() async {
+    final t = trip;
+    if (t == null) return;
+    final now = _now();
+    final atWork = t.stations.length > 1 && t.lastReached == t.stations.length - 1 ? t.timeAt(t.lastReached) : null;
+    final still = _moved?.at ?? t.startedAt;
+    final String reason;
+    if (atWork != null && now.difference(atWork) >= kEndAtWork) {
+      reason = 'وصلت مقر العمل';
+    } else if (now.difference(still) >= kTripIdle) {
+      reason = 'الباص ما تحرك من ${kTripIdle.inMinutes} دقيقة';
+    } else if (now.difference(t.startedAt) >= kTripMax) {
+      reason = 'صارلها أكتر من ${kTripMax.inHours} ساعات';
+    } else {
+      return;
+    }
+    await end();
+    await guard.notice('انتهت الرحلة لحالها', '$reason، ووقفنا إرسال موقعك');
+  }
+
   Future<void> refreshHome() async {
     try {
+      final before = home?.reportMin;
       home = await backend.driverHome(token);
+      if (home!.reportMin != before && shift.on) unawaited(_applyShift());
       await prefs.setString(_homeKey, jsonEncode(home!.toJson()));
       online = true;
     } on NetworkException {
@@ -394,6 +518,7 @@ class TripController extends ChangeNotifier {
     _starting = true;
     try {
       // إذا المسؤول غيّر المحطات بنجيبها، بدون ما نعلّق السواق إذا النت ضعيف.
+      if (smsOn) await refreshSims();
       await Future.wait([refreshHome(), if (smsOn) refreshSms()])
           .timeout(const Duration(seconds: 4), onTimeout: () => const []);
       if (trip != null || _disposed) return;
@@ -414,9 +539,17 @@ class TripController extends ChangeNotifier {
       trip = LocalTrip(id: const Uuid().v4(), startedAt: _now(), stations: List.of(h.stations));
       await _save();
       // طالما بدأت رحلة، معناه الباص ماشي.
-      if (brokenAt != null) unawaited(fixBreakdown());
-      sms.newTrip(trip!.id);
-      if (smsOn) sms.send(smsSubs, h.smsStart);
+      if (brokenAt != null) await fixBreakdown(tell: false);
+      final round = _recentRound ?? trip!.id;
+      sms.newTrip(round);
+      if (smsOn) {
+        if (_recentRound == null && smsSubs.isNotEmpty) {
+          await prefs.setString(_roundKey, '$round|${_now().toIso8601String()}');
+        }
+        sms.send(smsSubs, smsStartText(h.smsStart, trip!.startedAt));
+        unawaited(_sendSmsState());
+      }
+      _moved = null;
       _listen(source);
       _startTimer();
       _startWatch();
@@ -438,7 +571,10 @@ class TripController extends ChangeNotifier {
 
   void _startWatch() {
     _watch?.cancel();
-    _watch = Timer.periodic(const Duration(seconds: 4), (_) => checkDevice());
+    _watch = Timer.periodic(const Duration(seconds: 4), (_) {
+      unawaited(checkDevice());
+      unawaited(endIfForgotten());
+    });
   }
 
   /// بيتأكد إنه الـGPS والبيانات مشغلين، وبنبّه السواق إذا انطفوا أثناء الرحلة.
@@ -500,6 +636,10 @@ class TripController extends ChangeNotifier {
       await guard.clearAlert();
     }
     t.lastFix = fix;
+    final from = _moved;
+    if (from == null || distanceMeters(from.lat, from.lng, fix.lat, fix.lng) > 150) {
+      _moved = (lat: fix.lat, lng: fix.lng, at: _now());
+    }
     error = null;
     final i = detectStation(
         stations: t.stations, lastReached: t.lastReached, lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy);
@@ -619,6 +759,7 @@ class TripController extends ChangeNotifier {
     _sub?.cancel();
     sms.stop();
     _brokenRetry?.cancel();
+    _fixRetry?.cancel();
     super.dispose();
   }
 }

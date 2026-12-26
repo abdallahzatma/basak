@@ -92,18 +92,22 @@ class RiderController extends ChangeNotifier {
   final PushToken? pushToken;
 
   bool _pushing = false;
+  bool _pushChecked = false;
 
   /// بيسجّل موبايل الموظف ومحطته عند السيرفر مرة، وبعيدها بس إذا تغيرت المحطة.
   Future<void> _registerPush() async {
     final id = myStation;
     final key = 'push:${link.token}';
-    if (pushToken == null || id == null || _pushing || prefs.getString(key) == id) return;
+    if (pushToken == null || id == null || _pushing) return;
+    // مرة بكل فتحة بنتأكد إنه عنوان الموبايل للإشعارات ما تغير.
+    if (_pushChecked && (prefs.getString(key)?.startsWith('$id|') ?? false)) return;
     _pushing = true;
     try {
       final token = await pushToken!();
       if (token == null) return;
-      await backend.riderPushSet(link.token, token, id);
-      await prefs.setString(key, id);
+      if (prefs.getString(key) != '$id|$token') await backend.riderPushSet(link.token, token, id);
+      await prefs.setString(key, '$id|$token');
+      _pushChecked = true;
     } on Exception catch (e) {
       debugPrint('push set: $e'); // بالمرة الجاية.
     } finally {
@@ -159,6 +163,14 @@ class RiderController extends ChangeNotifier {
   /// رقم الموظف إذا طالب رسائل SMS.
   String? get smsPhone => prefs.getString(_smsKey);
 
+  /// رسائل السواق مطفية، فما رح توصل رسالة.
+  bool get smsOffAtDriver => snapshot?.smsOn == false;
+
+  DateTime? _smsSetAt;
+
+  /// السواق شال رقم الموظف: بنمسحه من هون كمان، وبنخبره.
+  bool smsRemoved = false;
+
   /// محطة وصلت للسيرفر مع الرقم.
   String? get _smsStation => prefs.getString('$_smsKey:station');
 
@@ -171,6 +183,8 @@ class RiderController extends ChangeNotifier {
     if (id == null) return 'اختار محطتك بالأول';
     try {
       await backend.riderSmsSet(link.token, phone, id);
+      _smsSetAt = _now();
+      smsRemoved = false;
       await prefs.setString(_smsKey, phone);
       await prefs.setString('$_smsKey:station', id);
       _notify();
@@ -197,6 +211,9 @@ class RiderController extends ChangeNotifier {
       return 'ما في نت. جرّب لما يرجع النت';
     }
   }
+
+  /// ما منقدر نأكد إنه الرحلة ما بدأت: ما في نت، أو آخر معلومة قديمة.
+  bool get unsure => offline || _fetchedAt == null || _now().difference(_fetchedAt!) > const Duration(minutes: 2);
 
   int get myIndex => stations.indexWhere((s) => s.id == myStation);
 
@@ -242,6 +259,11 @@ class RiderController extends ChangeNotifier {
       // من لحظة الإرسال: على نت بطيء المعلومة بتبين أقدم شوي، مش أجدد.
       _apply(s, sent);
       offline = false;
+      if (smsPhone != null && s.smsListed == false && (_smsSetAt == null || sent.isAfter(_smsSetAt!))) {
+        await prefs.remove(_smsKey);
+        await prefs.remove('$_smsKey:station');
+        smsRemoved = true;
+      }
       if (smsPending) unawaited(setSms(smsPhone!));
       unawaited(_registerPush());
       await prefs.setString(

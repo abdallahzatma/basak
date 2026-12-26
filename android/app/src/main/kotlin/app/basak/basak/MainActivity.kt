@@ -55,8 +55,10 @@ class MainActivity : FlutterActivity() {
                         context,
                         call.argument<String>("phone") ?: "",
                         call.argument<String>("text") ?: "",
+                        call.argument<Int>("sim"),
                         result,
                     )
+                    "sims" -> result.success(Sms.sims(context))
                     else -> result.notImplemented()
                 }
             } catch (e: Exception) {

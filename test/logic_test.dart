@@ -3,6 +3,7 @@ import 'package:basak/backend/demo_backend.dart';
 import 'package:basak/core/arabic.dart';
 import 'package:basak/core/station_detector.dart';
 import 'package:basak/core/eta.dart';
+import 'package:basak/core/phone.dart';
 import 'package:basak/core/report.dart';
 import 'package:basak/core/shift.dart';
 import 'package:basak/core/sms_text.dart';
@@ -28,7 +29,7 @@ class FakeGuard extends AlwaysOnGuard {
   final alerts = <String>[];
   final sent = <(String, String)>[];
   @override
-  Future<bool> sendSms(String phone, String text) async {
+  Future<bool> sendSms(String phone, String text, {int? sim}) async {
     if (!smsWorks) return false;
     sent.add((phone, text));
     return true;
@@ -176,7 +177,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(c.running, isFalse);
       expect(c.brokenPending, isTrue);
-      expect(guard.sent.map((m) => m.$2), [kSmsStartDefault, 'الباص معطل اليوم']);
+      expect(guard.sent.map((m) => m.$2), [startsWith('باصك: الباص طلع الساعة'), 'الباص معطل اليوم']);
       // كبسة تانية بنفس اليوم ما بتعيد الرسالة.
       await c.reportBreakdown();
       await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -251,7 +252,7 @@ void main() {
       await c.sms.pump();
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(guard.sent.map((m) => m.$1), ['0599000001', '0599000002']);
-      expect(guard.sent.first.$2, kSmsStartDefault);
+      expect(guard.sent.first.$2, 'باصك: الباص طلع الساعة 7:00 ص.');
 
       // المحطات ما بتبعت رسائل، حتى بدون نت.
       backend.offline = true;
@@ -405,6 +406,144 @@ void main() {
     expect(plan.next(DateTime(2026, 12, 24, 16)), DateTime(2026, 12, 26, 6, 30));
     expect(const ShiftPlan().next(DateTime(2026, 12, 24)), isNull);
     expect(ShiftPlan.fromJson(plan.toJson()).times, [420, 900]);
+  });
+
+  group('review fixes', () {
+    Future<(DemoBackend, SharedPreferences)> setUp() async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      return (DemoBackend(prefs), prefs);
+    }
+
+    test('only Jawwal and Ooredoo numbers, in local form', () {
+      expect(normalizeMobile('0599123456'), '0599123456');
+      expect(normalizeMobile('+970 599 123456'), '0599123456');
+      expect(normalizeMobile('00972569000001'), '0569000001');
+      expect(normalizeMobile('970599123456'), '0599123456');
+      expect(normalizeMobile('059912345'), isNull);
+      expect(normalizeMobile('+1 202 555 0100'), isNull);
+    });
+
+    test('a trip that starts at the workplace does not mark every station', () async {
+      final (backend, _) = await setUp();
+      final stations = (await backend.driverHome('driver:d1')).stations;
+      final end = stations.last;
+      expect(detectStation(stations: stations, lastReached: -1, lat: end.lat, lng: end.lng, accuracy: 5), isNull);
+      expect(detectStation(stations: stations, lastReached: 2, lat: end.lat, lng: end.lng, accuracy: 5), 4);
+    });
+
+    test('a forgotten trip ends itself, and an old one is not resumed', () async {
+      final (backend, prefs) = await setUp();
+      var now = DateTime(2026, 12, 27, 7);
+      TripController make() => TripController(
+          backend: backend, prefs: prefs, token: 'driver:d1', sourceFor: (_) => NoLocation(), now: () => now);
+      final c = make();
+      await c.load();
+      await c.start();
+      final s = c.trip!.stations.first;
+      await c.onFix(Fix(s.lat, s.lng, 5, now));
+      now = now.add(const Duration(minutes: 30));
+      await c.endIfForgotten();
+      expect(c.running, isTrue);
+      now = now.add(const Duration(minutes: 20));
+      await c.endIfForgotten();
+      expect(c.running, isFalse);
+      await c.start();
+      c.dispose();
+      now = now.add(const Duration(days: 1));
+      final next = make();
+      await next.load();
+      expect(next.running, isFalse);
+      next.dispose();
+    });
+
+    test('restarting a trip does not text employees again; a fixed bus texts those told it broke', () async {
+      final (backend, prefs) = await setUp();
+      final home = await backend.driverHome('driver:d1');
+      final link = await backend.riderJoin(home.employeeCode);
+      await backend.riderSmsSet(link.token, '0599000001', home.stations[1].id);
+      var now = DateTime(2026, 12, 27, 7, 5);
+      final guard = FakeGuard();
+      final c = TripController(
+          backend: backend,
+          prefs: prefs,
+          token: 'driver:d1',
+          sourceFor: (_) => NoLocation(),
+          guard: () => guard,
+          now: () => now,
+          smsGap: Duration.zero);
+      Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 20));
+      await c.load();
+      await c.setSmsOn(true);
+      expect(c.startSmsCount, 1);
+      await c.start();
+      await settle();
+      await c.end();
+      expect(c.startSmsCount, 0);
+      await c.start();
+      await settle();
+      expect(guard.sent.map((m) => m.$2), ['باصك: الباص طلع الساعة 7:05 ص.']);
+      await c.reportBreakdown();
+      await settle();
+      await c.fixBreakdown();
+      await settle();
+      expect(guard.sent.map((m) => m.$2).skip(1), [kSmsBrokenDefault, kSmsFixed]);
+      c.dispose();
+    });
+
+    test('a failed text is retried until it goes, and the rider learns of removal and SMS off', () async {
+      final (backend, prefs) = await setUp();
+      final home = await backend.driverHome('driver:d1');
+      final link = await backend.riderJoin(home.employeeCode);
+      final rider = RiderController(backend: backend, prefs: prefs, link: link);
+      await rider.refresh();
+      rider.myStation = home.stations[1].id;
+      expect(await rider.setSms('0599000001'), isNull);
+      final guard = FakeGuard()..smsWorks = false;
+      final c = TripController(
+          backend: backend,
+          prefs: prefs,
+          token: 'driver:d1',
+          sourceFor: (_) => NoLocation(),
+          guard: () => guard,
+          smsGap: Duration.zero,
+          smsRetry: const Duration(milliseconds: 10));
+      await c.load();
+      await c.setSmsOn(true);
+      await c.start();
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(guard.sent, isEmpty);
+      expect(c.sms.retrying, isTrue);
+      guard.smsWorks = true;
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(guard.sent.length, 1);
+      await c.setSmsOn(false);
+      await rider.refresh();
+      expect(rider.smsOffAtDriver, isTrue);
+      await c.removeSmsSub('0599000001');
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await rider.refresh();
+      expect(rider.smsPhone, isNull);
+      expect(rider.smsRemoved, isTrue);
+      c.dispose();
+      rider.dispose();
+    });
+
+    test('station times and driver report time reach the driver and the alarm', () async {
+      final (backend, prefs) = await setUp();
+      final line = (await backend.adminOverview('admin')).lines.first;
+      await backend.adminSetStationTimes('admin', line.stations.first.id, 405, 410);
+      await backend.adminSetLineReport('admin', line.id, 390);
+      final c = TripController(
+          backend: backend, prefs: prefs, token: 'driver:d1', sourceFor: (_) => NoLocation());
+      await c.load();
+      expect(c.home!.stations.first.depart, 410);
+      expect(c.shift.morning, 390);
+      expect(scheduleText(405, 410), 'يوصل 6:45 ص، يطلع 6:50 ص');
+      final code = await backend.adminResetCode('admin', 'd1');
+      expect((await backend.staffLogin(DemoBackend.driverPhone, code)).role, Role.driver);
+      c.dispose();
+    });
   });
 
   test('arabic helpers', () {

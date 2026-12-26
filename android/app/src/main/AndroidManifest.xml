@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- رسائل للموظفين من شريحة السواق، بس إذا فعّلها. -->
     <uses-permission android:name="android.permission.SEND_SMS"/>
+    <!-- أسماء الشرائح، عشان السواق يختار من وين تنبعت الرسائل. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
     <!-- منبّه الدوام: برن بوقته، والتطبيق مسكر، وبعد إعادة تشغيل الموبايل. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>

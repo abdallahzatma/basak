@@ -137,6 +137,71 @@ class _LocationGate extends StatelessWidget {
   }
 }
 
+/// كبسة بالغلط بتكلف السواق رسائل، فبنتأكد إذا في رسائل رح تنبعت.
+Future<void> _start(BuildContext context, TripController controller) async {
+  final count = controller.startSmsCount;
+  if (count > 0) {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('تبدأ الرحلة؟', style: ts(20, weight: FontWeight.w800, color: C.navy)),
+        content: Text('رح تنبعت رسالة من رقمك لـ${employeesCount(count)}.', style: ts(15)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('لأ')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: C.navy),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text('ابدأ', style: ts(15, weight: FontWeight.w800, color: C.white)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+  }
+  await controller.start();
+}
+
+/// الدوام والمواعيد اللي حطها المسؤول.
+class _DutyCard extends StatelessWidget {
+  const _DutyCard({required this.controller});
+
+  final TripController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final home = controller.home;
+    if (home == null || home.stations.isEmpty) return const SizedBox.shrink();
+    final report = home.reportMin;
+    final leave = home.stations.first.depart;
+    final timed = home.stations.any((s) => s.arrive != null || s.depart != null);
+    final text = [
+      if (report != null) 'لازم تكون موجود الساعة ${clockMinutes(report)}',
+      if (leave != null) 'الانطلاق ${clockMinutes(leave)}',
+    ].join('، ');
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (text.isNotEmpty) Text(text, textAlign: TextAlign.center, style: ts(15, weight: FontWeight.w800, color: C.navy)),
+      if (timed || text.isNotEmpty)
+        Center(child: TextLink('مواعيد المحطات', color: C.navy, onTap: () => _showSchedule(context, home.stations))),
+    ]);
+  }
+
+  void _showSchedule(BuildContext context, List<Station> stations) => showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: C.white,
+        builder: (context) => SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .75),
+            child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(20), children: [
+              Text('مواعيد المحطات', style: ts(19, weight: FontWeight.w800, color: C.navy)),
+              const SizedBox(height: 12),
+              RouteTimeline(stations: stations, lastReached: -1, timeAt: (_) => null, status: false),
+            ]),
+          ),
+        ),
+      );
+}
+
 /// سطر المنبّه على الشاشة الرئيسية.
 class _ShiftLine extends StatelessWidget {
   const _ShiftLine({required this.state, required this.controller});
@@ -186,7 +251,7 @@ class _ShiftSettings extends StatelessWidget {
         for (final (i, chip) in chips.indexed) ...[if (i > 0) const SizedBox(width: 6), Expanded(child: chip)],
       ]);
 
-  String _time(int minutes) => clock(DateTime(2026, 1, 1, minutes ~/ 60, minutes % 60));
+  String _time(int minutes) => clockMinutes(minutes);
 
   Widget _row(String label, String value, VoidCallback onTap, {VoidCallback? onClear}) => Row(children: [
         Expanded(child: Text(label, style: ts(15, weight: FontWeight.w700, color: C.navy))),
@@ -211,10 +276,13 @@ class _ShiftSettings extends StatelessWidget {
         onChanged: (v) => _set(context, plan.copyWith(on: v)),
       ),
       if (plan.on) ...[
-        _row('دوام الصبح', _time(plan.morning), () async {
-          final t = await _pick(context, plan.morning);
-          if (t != null && context.mounted) await _set(context, plan.copyWith(morning: t));
-        }),
+        if (controller.home?.reportMin != null)
+          _row('الحضور (من المسؤول)', _time(plan.morning), () => toast(context, 'هالوقت المسؤول بغيّره'))
+        else
+          _row('دوام الصبح', _time(plan.morning), () async {
+            final t = await _pick(context, plan.morning);
+            if (t != null && context.mounted) await _set(context, plan.copyWith(morning: t));
+          }),
         const SizedBox(height: 8),
         _row('دوام المسا', evening == null ? 'ضيف' : _time(evening), () async {
           final t = await _pick(context, evening ?? 15 * 60);
@@ -320,6 +388,8 @@ class _StartView extends StatelessWidget {
                 Text(controller.error!, textAlign: TextAlign.center, style: ts(15, weight: FontWeight.w800, color: C.coralDark)),
                 const SizedBox(height: 10),
               ],
+              _DutyCard(controller: controller),
+              const SizedBox(height: 8),
               Center(
                 child: Semantics(
                   button: true,
@@ -329,7 +399,7 @@ class _StartView extends StatelessWidget {
                     child: InkWell(
                       key: const Key('start-trip'),
                       customBorder: const CircleBorder(),
-                      onTap: controller.start,
+                      onTap: () => _start(context, controller),
                       child: SizedBox(
                         width: button,
                         height: button,
@@ -376,7 +446,7 @@ Future<void> _confirmFixed(BuildContext context, TripController controller) asyn
       title: Text('الباص تصلّح؟', style: ts(20, weight: FontWeight.w800, color: C.navy)),
       content: Text(
           'بتنشال «ما في مواصلات اليوم» من تطبيق الموظفين، وبيوصلهم إشعار.'
-          '${controller.smsOn ? '\nرسالة SMS ما بتنبعت هلأ، بتوصلهم لما تبدأ الرحلة.' : ''}',
+          '${controller.smsOn ? '\nوللي وصلتهم رسالة العطل بتوصلهم رسالة إنه تصلّح.' : ''}',
           style: ts(15)),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('لأ')),
@@ -540,6 +610,10 @@ class _TripView extends StatelessWidget {
                           : 'رسائل SMS اللي انبعتت: ${controller.sms.sentCount}',
                       textAlign: TextAlign.center,
                       style: ts(13, weight: FontWeight.w700, color: C.muted)),
+                ],
+                if (_smsWarning(controller) case final warning?) ...[
+                  const SizedBox(height: 4),
+                  Text(warning, textAlign: TextAlign.center, style: ts(13, weight: FontWeight.w800, color: C.coralDark)),
                 ],
                 const SizedBox(height: 4),
                 Center(child: TextLink('كل المحطات', color: C.navy, onTap: () => _showTimeline(context))),
@@ -739,7 +813,7 @@ class DriverSettingsScreen extends StatelessWidget {
                             Text('$seconds ث',
                                 style: ts(16, weight: FontWeight.w800, color: controller.interval == seconds ? C.white : C.navy)),
                             Text(labels[i],
-                                style: ts(12, color: controller.interval == seconds ? C.white : C.muted)),
+                                style: ts(13, color: controller.interval == seconds ? C.white : C.muted)),
                           ]),
                         ),
                       ),
@@ -776,6 +850,49 @@ class DriverSettingsScreen extends StatelessWidget {
 }
 
 /// رسائل SMS من شريحة السواق للموظفين اللي طلبوها.
+/// ليش ممكن رسالة ما توصل.
+String? _smsWarning(TripController c) {
+  if (!c.smsOn) return null;
+  if (c.smsNoPermission) return 'الموبايل ساحب إذن الرسائل، فما عم تنبعت. طفّي الرسائل وشغّلها من جديد';
+  if (c.sms.retrying) return 'في رسالة ما طلعت (إشارة أو رصيد). عم نعيدها';
+  if (c.sms.failedCount > 0) return 'رسائل ما انبعتت: ${c.sms.failedCount}. تأكد من الإشارة والرصيد';
+  if (c.simMissing) return 'الشريحة المختارة مش موجودة، بنبعت من شريحة الموبايل الافتراضية';
+  return null;
+}
+
+class _SimPicker extends StatelessWidget {
+  const _SimPicker({required this.controller});
+
+  final TripController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final sims = controller.sims;
+    if (sims.isEmpty) {
+      return Center(
+          child: TextLink('اختار الشريحة اللي بتنبعت منها', color: C.navy, onTap: () => controller.refreshSims(ask: true)));
+    }
+    Widget option(String label, int? id) {
+      final on = controller.sim == id;
+      return Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Tag(label,
+            size: 14,
+            background: on ? C.navy : C.bg,
+            foreground: on ? C.white : C.navy,
+            onTap: () => controller.setSim(id)),
+      );
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('من أي شريحة تنبعت الرسائل؟', style: ts(13, weight: FontWeight.w700, color: C.muted)),
+      option('شريحة الموبايل الافتراضية', null),
+      for (final s in sims) option(s.name, s.id),
+      const SizedBox(height: 8),
+    ]);
+  }
+}
+
 class _SmsSettings extends StatelessWidget {
   const _SmsSettings({required this.controller});
 
@@ -818,6 +935,9 @@ class _SmsSettings extends StatelessWidget {
         onChanged: (v) => _toggle(context, v),
       ),
       if (controller.smsOn) ...[
+        _SimPicker(controller: controller),
+        if (_smsWarning(controller) case final warning?)
+          Text(warning, style: ts(13, weight: FontWeight.w800, color: C.coralDark)),
         Text(subs.isEmpty ? 'لسا ولا موظف سجّل رقمه عشان توصله رسالة' : 'اللي بدهم توصلهم رسالة: ${subs.length}',
             style: ts(14, weight: FontWeight.w700, color: C.navy)),
         for (final s in subs)

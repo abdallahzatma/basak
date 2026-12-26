@@ -1,3 +1,4 @@
+import '../core/phone.dart';
 import '../models.dart';
 
 /// ما في نت (أو السيرفر ما رد).
@@ -23,7 +24,7 @@ String backendMessage(String code) => switch (code) {
       'phone_taken' => 'في حساب تاني على هالرقم',
       'bad_input' => 'في اشي ناقص أو غلط، راجع الخانات',
       'line_in_use' => 'هالخط إله سواق من قبل',
-      'bad_phone' => 'رقم الموبايل مش صح',
+      'bad_phone' => kBadPhone,
       'sms_full' => 'ما في مكان لأرقام جديدة بالرسائل. احكي مع السواق',
       _ => 'صار في غلط. جرّب كمان مرة',
     };
@@ -41,6 +42,12 @@ abstract class Backend {
 
   /// موبايل الموظف ومحطته للإشعارات.
   Future<void> riderPushSet(String riderToken, String pushToken, String stationId);
+
+  /// الموظف ترك السواق: ما عاد يوصله إشعار.
+  Future<void> riderPushOff(String riderToken);
+
+  /// السواق فعّل أو وقّف رسائل SMS.
+  Future<void> driverSmsState(String token, bool on);
 
   /// بعد ما توصل محطة جديدة للسيرفر: ابعت الإشعارات للموظفين.
   Future<void> driverNotify(String token);
@@ -70,4 +77,13 @@ abstract class Backend {
   Future<void> adminUpdateStation(String token, String stationId, String name, double lat, double lng);
   Future<void> adminMoveStation(String token, String stationId, int delta);
   Future<void> adminDeleteStation(String token, String stationId);
+
+  /// رمز دخول جديد للسواق. القديم بيبطل.
+  Future<String> adminResetCode(String token, String driverId);
+
+  /// مواعيد المحطة بالجدول (دقايق من نص الليل، أو null).
+  Future<void> adminSetStationTimes(String token, String stationId, int? arrive, int? depart);
+
+  /// متى لازم يكون سواق الخط موجود.
+  Future<void> adminSetLineReport(String token, String lineId, int? report);
 }

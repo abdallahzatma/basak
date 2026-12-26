@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../core/arabic.dart';
+import '../core/phone.dart';
 import '../rider_controller.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -50,11 +52,12 @@ class _SmsSheetState extends State<_SmsSheet> {
   }
 
   void _save() {
-    if (_phone.text.length < 9) {
-      setState(() => _error = 'اكتب رقم موبايلك');
+    final phone = normalizeMobile(westernDigits(_phone.text));
+    if (phone == null) {
+      setState(() => _error = kBadPhone);
       return;
     }
-    _run(() => widget.c.setSms(_phone.text));
+    _run(() => widget.c.setSms(phone));
   }
 
   @override
@@ -70,9 +73,14 @@ class _SmsSheetState extends State<_SmsSheet> {
               'كل ما يطلع الباص، بتوصلك رسالة SMS من رقم السواق، حتى لو ما عندك نت. '
               'وما حدا بشوف رقمك غير سواقك.',
               style: ts(14, color: C.muted)),
+          if (widget.c.smsOffAtDriver) ...[
+            const SizedBox(height: 8),
+            Text('السواق مطفي الرسائل هلأ، فما رح توصلك لحد ما يشغّلها.',
+                style: ts(14, weight: FontWeight.w800, color: C.coralDark)),
+          ],
           const SizedBox(height: 14),
           Labeled('رقم موبايلك',
-              DigitsField(key: const Key('sms-phone'), controller: _phone, hint: '05X XXX XXXX', maxLength: 15, onSubmitted: (_) => _save())),
+              DigitsField(key: const Key('sms-phone'), controller: _phone, hint: '059 XXX XXXX', maxLength: 15, onSubmitted: (_) => _save())),
           if (_error != null) ...[
             const SizedBox(height: 10),
             Text(_error!, textAlign: TextAlign.center, style: ts(14, weight: FontWeight.w800, color: C.coralDark)),

@@ -174,7 +174,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
             title: Text('${t.driver}، ${t.line}', style: ts(15, weight: FontWeight.w800, color: C.navy)),
             subtitle: Text(
                 'بدأت ${clock(t.startedAt)}، ${last == null ? 'وما وصل ولا محطة' : '${stationsCount(t.stops.length)}، آخرها ${clock(last)}'}',
-                style: ts(12, color: C.muted)),
+                style: ts(13, color: C.muted)),
             children: [
               for (final s in t.stops) _row(s.name, clock(s.at)),
               if (t.stops.isEmpty) Text('ما تسجّلت ولا محطة', style: ts(13, color: C.muted)),
@@ -218,12 +218,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
             for (final s in l.stations) ...[
               _row(s.name, minuteText(s.usualMinute)),
               if (s.late > 0)
-                Text('تأخّر ${s.late} من ${s.visits}', style: ts(12, weight: FontWeight.w800, color: C.coralDark)),
+                Text('تأخّر ${s.late} من ${s.visits}', style: ts(13, weight: FontWeight.w800, color: C.coralDark)),
             ],
           ]),
         )),
       Text('الوقت اللي جنب المحطة هو متى بيوصلها الباص بالعادة. «تأخّر» يعني وصلها بعد هالوقت بأكتر من 5 دقايق.',
-          style: ts(12, color: C.muted)),
+          style: ts(13, color: C.muted)),
     ];
   }
 }

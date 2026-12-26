@@ -34,14 +34,14 @@ object Sms {
         }
     }
 
-    fun send(context: Context, phone: String, text: String, result: MethodChannel.Result) {
+    fun send(context: Context, phone: String, text: String, sim: Int?, result: MethodChannel.Result) {
         if (context.checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
             result.success(false)
             return
         }
         register(context)
         val id = ++nextId
-        val manager = manager(context)
+        val manager = manager(context, sim)
         val parts = manager.divideMessage(text)
         val sent = ArrayList(
             parts.indices.map { i ->
@@ -77,10 +77,26 @@ object Sms {
         registered = true
     }
 
-    // The SIM chosen for SMS on a two-SIM phone.
+    /** Active SIMs with their carrier names. Needs READ_PHONE_STATE. */
+    fun sims(context: Context): List<Map<String, Any>> {
+        if (context.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
+            return emptyList()
+        }
+        val subscriptions = context.getSystemService(SubscriptionManager::class.java)
+        return (subscriptions.activeSubscriptionInfoList ?: emptyList()).map {
+            val name = it.carrierName?.toString().orEmpty().ifBlank { it.displayName?.toString().orEmpty() }
+            mapOf("id" to it.subscriptionId, "name" to "شريحة ${it.simSlotIndex + 1}: $name")
+        }
+    }
+
+    // The SIM the driver chose, else the phone's SMS SIM, else (when the phone is set
+    // to "ask every time") the first active one.
     @Suppress("DEPRECATION")
-    private fun manager(context: Context): SmsManager {
-        val id = SubscriptionManager.getDefaultSmsSubscriptionId()
+    private fun manager(context: Context, sim: Int?): SmsManager {
+        var id = sim ?: SubscriptionManager.getDefaultSmsSubscriptionId()
+        if (id == SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+            id = sims(context).firstOrNull()?.get("id") as Int? ?: id
+        }
         val chosen = id != SubscriptionManager.INVALID_SUBSCRIPTION_ID
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val base = context.getSystemService(SmsManager::class.java)

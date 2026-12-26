@@ -18,6 +18,10 @@ int? detectStation({
   for (var i = lastReached + 1; i < stations.length; i++) {
     final s = stations[i];
     if (distanceMeters(lat, lng, s.lat, s.lng) > radius) continue;
+    // آخر محطة (مقر العمل) بتنحسب بس إذا الباص مرّ قبل على المحطات اللي قريبة منها.
+    // وإلا رحلة بتبدأ من عندها بتنحسب كلها «وصلت».
+    final last = i == stations.length - 1;
+    if (last && stations.length > 1 && (lastReached < 0 || lastReached < i - 3)) continue;
     // خط دائري: محطة بعيدة بالترتيب بس قريبة من محطة قطعناها، ما بنقفز إلها.
     if (i > lastReached + 1) {
       final overlaps = stations

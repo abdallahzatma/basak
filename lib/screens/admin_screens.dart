@@ -254,17 +254,22 @@ class _AdminShellState extends State<AdminShell> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(d.name, style: ts(16, weight: FontWeight.w800, color: C.navy)),
-              Text(d.lineName, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(12, color: C.muted)),
-              Text(d.phone, textDirection: TextDirection.ltr, style: ts(12, color: C.muted)),
+              Text(d.lineName, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(13, color: C.muted)),
+              Text(d.phone, textDirection: TextDirection.ltr, style: ts(13, color: C.muted)),
               Text(d.onRoad ? 'على الطريق' : 'مش طالع هلأ',
-                  style: ts(12, weight: FontWeight.w800, color: d.onRoad ? C.teal : C.muted)),
+                  style: ts(13, weight: FontWeight.w800, color: d.onRoad ? C.teal : C.muted)),
             ]),
           ),
           Column(children: [
-            Text('كود الموظفين', style: ts(10, color: C.muted)),
+            Text('كود الموظفين', style: ts(12, color: C.muted)),
             Text(d.employeeCode,
                 textDirection: TextDirection.ltr, style: ts(16, weight: FontWeight.w800, color: C.navy).copyWith(letterSpacing: 1.5)),
           ]),
+          IconButton(
+            tooltip: 'رمز دخول جديد لـ ${d.name}',
+            icon: const Icon(Icons.key_rounded, color: C.muted, size: 21),
+            onPressed: () => _resetCode(d),
+          ),
           IconButton(
             tooltip: 'احذف ${d.name}',
             icon: const Icon(Icons.delete_outline_rounded, color: C.muted, size: 21),
@@ -276,6 +281,36 @@ class _AdminShellState extends State<AdminShell> {
           ),
         ]),
       );
+
+  Future<void> _resetCode(AdminDriver d) async {
+    if (!await _confirm(context, 'رمز دخول جديد لـ ${d.name}؟ القديم ببطل، ولازم يدخل من جديد.', 'اعمل رمز')) return;
+    String? code;
+    await _change(() async => code = await state.backend.adminResetCode(_token, d.id));
+    if (code == null || !mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('رمز ${d.name} الجديد', style: ts(18, weight: FontWeight.w800, color: C.navy)),
+        content: Text(code!,
+            textAlign: TextAlign.center,
+            textDirection: TextDirection.ltr,
+            style: ts(34, weight: FontWeight.w800, color: C.navy).copyWith(letterSpacing: 6)),
+        actions: [
+          TextButton(
+              onPressed: () => unawaited(SharePlus.instance.share(ShareParams(text: 'رمز دخولك بتطبيق باصك: $code'))),
+              child: const Text('ابعته')),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('تمام')),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _setReport(AdminLine line) async {
+    final at = line.reportMin ?? 6 * 60 + 30;
+    final t = await showTimePicker(context: context, initialTime: TimeOfDay(hour: at ~/ 60, minute: at % 60));
+    if (t == null) return;
+    await _change(() => state.backend.adminSetLineReport(_token, line.id, t.hour * 60 + t.minute));
+  }
 
   /// السحب: السيرفر بيبدّل محطة بمحطة، فبنكررها.
   Future<void> _reorder(List<Station> stations, int from, int to) async {
@@ -312,6 +347,15 @@ class _AdminShellState extends State<AdminShell> {
               Tag('+ خط جديد', size: 14, background: C.bg, onTap: _addLine),
             ]),
           ),
+          if (line != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Row(children: [
+                Expanded(child: Text('وقت حضور السواق', style: ts(14, weight: FontWeight.w800, color: C.navy))),
+                Tag(line.reportMin == null ? 'حدّده' : clockMinutes(line.reportMin!),
+                    size: 14, background: C.bg, onTap: () => _setReport(line)),
+              ]),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
             child: Text(
@@ -348,7 +392,14 @@ class _AdminShellState extends State<AdminShell> {
       padding: const EdgeInsetsDirectional.fromSTEB(14, 2, 6, 2),
       decoration: BoxDecoration(color: C.bg, borderRadius: BorderRadius.circular(14)),
       child: Row(children: [
-        Expanded(child: Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(16, weight: FontWeight.w800, color: C.navy))),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(16, weight: FontWeight.w800, color: C.navy)),
+            if (i == stations.length - 1 && stations.length > 1)
+              Text('مقر العمل', style: ts(13, weight: FontWeight.w800, color: C.teal)),
+            if (scheduleText(s.arrive, s.depart) case final times?) Text(times, style: ts(13, color: C.muted)),
+          ]),
+        ),
         IconButton(
           tooltip: 'عدّل ${s.name}',
           icon: const Icon(Icons.edit_location_alt_outlined, color: C.navy, size: 21),
@@ -538,6 +589,28 @@ class _AddStationScreenState extends State<AddStationScreen> {
           : LatLng(widget.line.stations.last.lat, widget.line.stations.last.lng);
   late bool _picked = widget.station != null;
 
+  late int? _arrive = widget.station?.arrive;
+  late int? _depart = widget.station?.depart;
+
+  Future<void> _pickTime(bool arrive) async {
+    final now = (arrive ? _arrive : _depart) ?? _arrive ?? 7 * 60;
+    final t = await showTimePicker(context: context, initialTime: TimeOfDay(hour: now ~/ 60, minute: now % 60));
+    if (t == null || !mounted) return;
+    setState(() {
+      final minutes = t.hour * 60 + t.minute;
+      if (arrive) {
+        _arrive = minutes;
+      } else {
+        _depart = minutes;
+      }
+    });
+  }
+
+  Widget _timeTag(String label, int? value, bool arrive) => Expanded(
+        child: Tag(value == null ? label : '$label ${clockMinutes(value)}',
+            size: 13, background: C.bg, onTap: () => _pickTime(arrive)),
+      );
+
   final _client = tileClient();
   final _reload = StreamController<void>.broadcast();
   bool _failed = false;
@@ -646,14 +719,19 @@ class _AddStationScreenState extends State<AddStationScreen> {
     final navigator = Navigator.of(context);
     final token = widget.state.staff!.token;
     final station = widget.station;
-    final ok = await _run(
-        context,
-        widget.state,
-        () => station == null
-            ? widget.state.backend
-                .adminAddStation(token, widget.line.id, _name.text.trim(), _point.latitude, _point.longitude)
-            : widget.state.backend
-                .adminUpdateStation(token, station.id, _name.text.trim(), _point.latitude, _point.longitude));
+    final backend = widget.state.backend;
+    final ok = await _run(context, widget.state, () async {
+      var id = station?.id;
+      if (station == null) {
+        await backend.adminAddStation(token, widget.line.id, _name.text.trim(), _point.latitude, _point.longitude);
+      } else {
+        await backend.adminUpdateStation(token, station.id, _name.text.trim(), _point.latitude, _point.longitude);
+      }
+      if (_arrive == station?.arrive && _depart == station?.depart) return;
+      // المحطة الجديدة بتنضاف آخر الخط.
+      id ??= (await backend.adminOverview(token)).lines.firstWhere((l) => l.id == widget.line.id).stations.last.id;
+      await backend.adminSetStationTimes(token, id, _arrive, _depart);
+    });
     if (!mounted) return;
     setState(() => _busy = false);
     if (ok) navigator.pop();
@@ -722,7 +800,7 @@ class _AddStationScreenState extends State<AddStationScreen> {
                                   ? 'Powered by Esri | Esri, Maxar, Earthstar Geographics'
                                   : '© OpenStreetMap contributors',
                               textDirection: TextDirection.ltr,
-                              style: ts(10, color: C.navy)),
+                              style: ts(12, color: C.navy)),
                         ),
                       ),
                     ),
@@ -767,6 +845,12 @@ class _AddStationScreenState extends State<AddStationScreen> {
                   style: ts(18, weight: FontWeight.w800, color: C.navy)),
               const SizedBox(height: 10),
               Labeled('اسم المحطة', TextField(key: const Key('station-name'), controller: _name)),
+              const SizedBox(height: 8),
+              Row(children: [
+                _timeTag('موعد الوصول', _arrive, true),
+                const SizedBox(width: 8),
+                _timeTag('موعد الانطلاق', _depart, false),
+              ]),
               const SizedBox(height: 10),
               TextLink(_locating ? 'عم نحدد مكانك...' : 'أنا واقف عند المحطة، خذ مكاني',
                   color: C.navy, onTap: _locating ? () {} : _fromMyLocation),
@@ -848,7 +932,7 @@ class _SmsTextsScreenState extends State<SmsTextsScreen> {
           const SizedBox(height: 18),
           _field('لما الباص يخرب', const Key('sms-broken'), _broken, kSmsBrokenDefault),
           const SizedBox(height: 12),
-          Text('الرسالة العربي الوحدة 70 حرف، وإذا زادت بتنحسب أكتر من رسالة. إذا مسحت النص، بيرجع النص الأصلي.', style: ts(13, color: C.muted)),
+          Text('الرسالة العربي الوحدة 70 حرف، وإذا زادت بتنحسب أكتر من رسالة. بنضيف ساعة الانطلاق لآخر رسالة الانطلاق إذا بتوسع. إذا مسحت النص، بيرجع النص الأصلي.', style: ts(13, color: C.muted)),
           const Spacer(),
           const SizedBox(height: 16),
           BigButton(_busy ? 'لحظة...' : 'احفظ', color: C.navy, textColor: C.white, onTap: _busy ? null : _save),

@@ -6,6 +6,14 @@ String clock(DateTime time, {bool period = true}) {
   return period ? '$h:$m ${t.hour < 12 ? 'ص' : 'م'}' : '$h:$m';
 }
 
+/// دقايق من نص الليل (مواعيد الجدول) كساعة: «6:45 ص».
+String clockMinutes(int minutes) => clock(DateTime(2026, 1, 1, minutes ~/ 60, minutes % 60));
+
+/// «يوصل 6:55 ص، يطلع 7:00 ص»، أو null إذا ما في موعد.
+String? scheduleText(int? arrive, int? depart) => arrive == null && depart == null
+    ? null
+    : [if (arrive != null) 'يوصل ${clockMinutes(arrive)}', if (depart != null) 'يطلع ${clockMinutes(depart)}'].join('، ');
+
 String _count(int n, String one, String two, String few, String many) {
   if (n == 1) return one;
   if (n == 2) return two;

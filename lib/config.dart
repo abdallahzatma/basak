@@ -14,6 +14,24 @@ const double kStationRadiusMeters = 80;
 /// قراءات GPS الأسوأ من هيك ما بنحسب فيها محطة.
 const double kMaxAccuracyMeters = 60;
 
+/// مقدمة فلسطين بأشكالها، بتتحول لـ 0 بأول رقم الموبايل.
+const List<String> kCountryPrefixes = ['+970', '+972', '00970', '00972', '970', '972'];
+
+/// رحلة ما تحرك فيها الباص أو ما إلها خبر أكتر من هيك بتنتهي لحالها.
+const Duration kTripIdle = Duration(minutes: 45);
+
+/// رحلة انسكر التطبيق عليها أكتر من هيك ما بنكملها.
+const Duration kResumeLimit = Duration(hours: 2);
+
+/// أطول رحلة.
+const Duration kTripMax = Duration(hours: 4);
+
+/// بعد ما يوصل آخر محطة (مقر العمل) بقديش بتنتهي الرحلة.
+const Duration kEndAtWork = Duration(minutes: 5);
+
+/// إذا بلّش السواق رحلة جديدة خلال هالمدة، ما بتنبعت رسائل الانطلاق مرة تانية.
+const Duration kSmsRepeatGuard = Duration(minutes: 30);
+
 /// اختيارات «كل قديش ينبعت موقعك» بالثواني.
 const List<int> kSendIntervals = [15, 30, 60];
 

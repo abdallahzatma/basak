@@ -203,7 +203,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
                       scale,
                       IgnorePointer(
                         child: Tag(me ? 'محطتك' : stations[i].name,
-                            size: 11, background: me ? C.coral : C.white, foreground: me ? C.white : C.navy),
+                            size: 12, background: me ? C.coral : C.white, foreground: me ? C.white : C.navy),
                       ),
                       maxWidth: 96,
                     );
@@ -247,7 +247,11 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
       case RiderPhase.loading:
         children.addAll([big('عم نجيب مكان الباص', 28)]);
       case RiderPhase.waiting:
-        children.addAll([small('متى بيوصلك؟'), big('الباص لسا ما طلع'), chip('خذ راحتك، ما بدأت الرحلة')]);
+        children.addAll([
+          small('متى بيوصلك؟'),
+          big(_c.unsure ? 'ما قدرنا نتأكد' : 'الباص لسا ما طلع'),
+          chip(_c.unsure ? 'النت ضعيف، يمكن يكون طلع' : 'لسا ما وصلنا خبر إنه طلع', urgent: _c.unsure),
+        ]);
       case RiderPhase.finished:
         children.addAll([small('رحلة اليوم'), big('خلصت الرحلة')]);
       case RiderPhase.broken:
@@ -337,8 +341,12 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
       ]);
     } else if (phase == RiderPhase.waiting) {
       final sent = _c.snapshot;
+      final mine = _c.myIndex >= 0 ? _c.stations[_c.myIndex] : null;
+      final arrive = mine?.arrive ?? mine?.depart;
       children.addAll([
-        title('أول ما يطلع الباص، بتشوف هون قديش بدو ليوصلك'),
+        title(arrive == null
+            ? 'أول ما يطلع الباص، بتشوف هون قديش بدو ليوصلك'
+            : 'موعد الباص بمحطتك ${clockMinutes(arrive)}'),
         const SizedBox(height: 4),
         if (sent != null && !_c.offline) const StatusLine('لسا ما بدأت الرحلة، ومنتأكد كل شوي لحالنا'),
       ]);
@@ -358,7 +366,9 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
       children.add(title(phase == RiderPhase.finished ? 'خلصت الرحلة' : bus!.title));
       children.add(const SizedBox(height: 4));
       if (phase == RiderPhase.live) {
-        children.add(StatusLine('مباشر، آخر تحديث ${ago(_c.age!)}'));
+        // إذا الـGPS مطفي عند السواق، المكان مش مباشر.
+        final gpsOff = trip?.gpsOff ?? false;
+        children.add(StatusLine('${gpsOff ? '' : 'مباشر، '}آخر تحديث ${ago(_c.age!)}'));
         children.add(note(eta == null
             ? 'بيشتغل حتى لو نتك ضعيف'
             : eta.rough
@@ -375,10 +385,18 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
         height: 50,
         onTap: _c.busy ? null : _c.refresh,
       ),
+      if (_c.smsRemoved) note('السواق شال رقمك من الرسائل. إذا بدك، سجّله من جديد.', C.coralDark),
       Wrap(alignment: WrapAlignment.center, children: [
         if (_c.stations.isNotEmpty) TextLink('كل المحطات وأوقاتها', onTap: _showTimeline, color: C.navy),
         if (_c.stations.isNotEmpty && _c.myIndex >= 0 && !widget.preview)
-          TextLink(_c.smsPhone == null ? 'ابعتولي رسالة لما يطلع' : 'رسائل SMS: شغّالة', onTap: () => showSmsSheet(context, _c), color: C.navy),
+          TextLink(
+              _c.smsPhone == null
+                  ? 'ابعتولي رسالة لما يطلع'
+                  : _c.smsOffAtDriver
+                      ? 'رسائل SMS: مطفية عند السواق'
+                      : 'رسائل SMS: شغّالة',
+              onTap: () => showSmsSheet(context, _c),
+              color: _c.smsPhone != null && _c.smsOffAtDriver ? C.coralDark : C.navy),
         if (_c.stations.isNotEmpty && _c.myIndex < 0) TextLink('اختار محطتك', onTap: _changeStop, color: C.navy),
         if (widget.preview)
           TextLink('رجوع لشاشة السواق', onTap: _back)
@@ -415,6 +433,11 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
                       : bus.lastReached,
                   stale: _c.phase == RiderPhase.stale,
                   note: (i) => i == _c.myIndex ? 'محطتك' : null,
+                  eta: trip == null || bus == null || _c.phase != RiderPhase.live
+                      ? null
+                      : (i) => i <= bus.lastReached
+                          ? null
+                          : estimateArrival(stations: _c.stations, typical: _c.typical, trip: trip, target: i)?.arrival,
                 ),
               ]);
             },

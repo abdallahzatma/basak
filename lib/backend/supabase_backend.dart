@@ -107,6 +107,24 @@ class SupabaseBackend implements Backend {
       _rpc('rider_push_set', {'p_token': riderToken, 'p_fcm_token': pushToken, 'p_station_id': stationId});
 
   @override
+  Future<void> riderPushOff(String riderToken) => _rpc('rider_push_off', {'p_token': riderToken});
+
+  @override
+  Future<void> driverSmsState(String token, bool on) => _rpc('driver_sms_state', {'p_token': token, 'p_on': on});
+
+  @override
+  Future<String> adminResetCode(String token, String driverId) async =>
+      (await _map('admin_reset_code', {'p_token': token, 'p_driver_id': driverId}))['login_code'] as String;
+
+  @override
+  Future<void> adminSetStationTimes(String token, String stationId, int? arrive, int? depart) => _rpc(
+      'admin_set_station_times', {'p_token': token, 'p_station_id': stationId, 'p_arrive': arrive, 'p_depart': depart});
+
+  @override
+  Future<void> adminSetLineReport(String token, String lineId, int? report) =>
+      _rpc('admin_set_line_report', {'p_token': token, 'p_line_id': lineId, 'p_report': report});
+
+  @override
   Future<void> driverNotify(String token) async {
     try {
       await _client

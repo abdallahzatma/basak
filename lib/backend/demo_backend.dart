@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../config.dart';
+import '../core/phone.dart';
 import '../core/sms_text.dart';
 import '../models.dart';
 import 'backend.dart';
@@ -211,7 +212,7 @@ class DemoBackend implements Backend {
   @override
   Future<void> riderSmsSet(String riderToken, String phone, String stationId) async {
     _net();
-    if (!RegExp(r'^\+?[0-9]{9,15}$').hasMatch(phone)) throw BackendException(backendMessage('bad_phone'));
+    if (normalizeMobile(phone) != phone) throw BackendException(backendMessage('bad_phone'));
     final driver = riderToken.split(':').last;
     _sms.removeWhere((token, v) => token == riderToken || ((v as Map)['driver'] == driver && v['phone'] == phone));
     _sms[riderToken] = {'driver': driver, 'phone': phone, 'station_id': stationId};
@@ -232,6 +233,44 @@ class DemoBackend implements Backend {
   Future<void> driverNotify(String token) async {
     _net();
     notified++;
+  }
+
+  @override
+  Future<void> riderPushOff(String riderToken) async {
+    _net();
+    pushTokens.remove(riderToken);
+  }
+
+  @override
+  Future<void> driverSmsState(String token, bool on) async {
+    _driver(token)['sms_on'] = on;
+    await _save();
+  }
+
+  @override
+  Future<String> adminResetCode(String token, String driverId) async {
+    _admin(token);
+    final d = _find('drivers', (d) => d['id'] == driverId);
+    if (d == null) throw BackendException(backendMessage('bad_input'));
+    final code = _digits(6);
+    d['login_code'] = code;
+    await _save();
+    return code;
+  }
+
+  @override
+  Future<void> adminSetStationTimes(String token, String stationId, int? arrive, int? depart) async {
+    _admin(token);
+    final line = _lineOfStation(stationId);
+    _stations(line).firstWhere((s) => s['id'] == stationId).addAll({'arrive': arrive, 'depart': depart});
+    await _changed(line);
+  }
+
+  @override
+  Future<void> adminSetLineReport(String token, String lineId, int? report) async {
+    _admin(token);
+    _line(lineId)['report_min'] = report;
+    await _save();
   }
 
   @override
@@ -312,6 +351,8 @@ class DemoBackend implements Backend {
     final version = line['version'] as int;
     final broken = _brokenToday(d, trip);
     return RiderSnapshot(
+      smsOn: d['sms_on'] as bool?,
+      smsListed: _sms.containsKey(riderToken),
       brokenAt: broken,
       brokenText: broken == null ? null : _text('sms_broken'),
       serverNow: _now(),
@@ -334,6 +375,7 @@ class DemoBackend implements Backend {
       stations: stationsFromJson(line['stations']),
       smsStart: _text('sms_start'),
       smsBroken: _text('sms_broken'),
+      reportMin: line['report_min'] as int?,
     );
   }
 

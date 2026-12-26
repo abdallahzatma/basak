@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -19,6 +20,7 @@ class AppState extends ChangeNotifier {
     final r = prefs.getString('rider');
     if (r != null) rider = RiderLink.fromJson((jsonDecode(r) as Map).cast());
     if (staff?.role == Role.driver) _openDriver();
+    unawaited(flushLeft());
   }
 
   final Backend backend;
@@ -87,22 +89,40 @@ class AppState extends ChangeNotifier {
     rider = link;
     await prefs.setString('rider', jsonEncode(link.toJson()));
     notifyListeners();
+    unawaited(flushLeft());
   }
 
   Future<void> forgetRider() async {
     final r = rider;
     rider = null;
     await prefs.remove('rider');
-    if (r != null) await prefs.remove('rider_cache:${r.token}');
-    final sms = r != null && prefs.containsKey('sms:${r.token}');
-    if (sms) await prefs.remove('sms:${r.token}');
+    if (r != null) {
+      await prefs.remove('rider_cache:${r.token}');
+      await prefs.remove('sms:${r.token}');
+      // حتى لو النت قاطع: بنضل نحاول لحد ما السيرفر يوقّف رسائله وإشعاراته.
+      await prefs.setStringList(_leftKey, {...?prefs.getStringList(_leftKey), r.token}.toList());
+    }
     notifyListeners();
-    if (sms) {
-      try {
-        await backend.riderSmsOff(r.token);
-      } on Exception {
-        // بدون نت: السواق بقدر يشيل الرقم من إعداداته.
+    await flushLeft();
+  }
+
+  static const _leftKey = 'left_riders';
+
+  /// السواقين اللي تركهم الموظف ولسا السيرفر ما عرف.
+  Future<void> flushLeft() async {
+    for (final token in prefs.getStringList(_leftKey) ?? const <String>[]) {
+      // رجع لنفس السواق (وضع التجربة بيستعمل نفس الرمز).
+      if (token != rider?.token) {
+        try {
+          await backend.riderSmsOff(token);
+          await backend.riderPushOff(token);
+        } on NetworkException {
+          return;
+        } on Exception {
+          // الحساب انحذف: ما في اشي نوقفه.
+        }
       }
+      await prefs.setStringList(_leftKey, [...?prefs.getStringList(_leftKey)]..remove(token));
     }
   }
 }

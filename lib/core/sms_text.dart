@@ -1,7 +1,19 @@
+import 'arabic.dart';
+
 /// نصوص الرسائل الافتراضية. المسؤول بقدر يغيرها، ولازم تطابق basak.sms_text
 /// بملف supabase/schema.sql.
-const kSmsStartDefault = 'باصك: الباص طلع، جهّز حالك.';
+const kSmsStartDefault = 'باصك: الباص طلع.';
 const kSmsBrokenDefault = 'باصك: ما في مواصلات اليوم، الباص خربان.';
+
+/// للي وصلتهم رسالة العطل، لما الباص يتصلح.
+const kSmsFixed = 'باصك: الباص تصلّح، في مواصلات اليوم.';
+
+/// نص الانطلاق مع الساعة، إذا ما بتخليه رسالة زيادة.
+String smsStartText(String base, DateTime at) {
+  final trimmed = base.replaceFirst(RegExp(r'[.\s]+$'), '');
+  final timed = '$trimmed الساعة ${clock(at)}.';
+  return smsSegments(timed) == smsSegments(base) ? timed : base;
+}
 
 /// أطول نص بنقبله.
 const kSmsMaxLength = 200;
