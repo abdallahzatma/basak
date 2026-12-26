@@ -44,9 +44,38 @@ async function accessToken(account: Account): Promise<string> {
   return cached.token;
 }
 
+const PROJECT = "basak-50a42";
+
+// فحص المفتاح من غير ما يطلع منه اشي: GET بيرجّع كلمة حالة بس، وما بيتبعت أي إشعار.
+async function checkAccount(secret: string | undefined): Promise<string> {
+  if (!secret) return "missing";
+  let account: Account;
+  try {
+    account = JSON.parse(secret) as Account;
+  } catch {
+    return "not_json"; // بلا تفاصيل: رسالة الخطأ ممكن يكون فيها جزء من المفتاح.
+  }
+  if (!account?.client_email || !account.private_key || !account.project_id) return "not_service_account";
+  if (account.project_id !== PROJECT) return "other_project";
+  let auth: string;
+  try {
+    auth = await accessToken(account);
+  } catch {
+    return "google_rejected";
+  }
+  const res = await fetch(`https://fcm.googleapis.com/v1/projects/${PROJECT}/messages:send`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${auth}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ validate_only: true, message: { token: "check" } }),
+  });
+  // رمز وهمي: الرفض 400 أو 404 معناه إنو المفتاح مقبول وخدمة الإشعارات شغالة.
+  return res.status === 400 || res.status === 404 ? "ok" : `fcm_${res.status}`;
+}
+
 Deno.serve(async (req) => {
   const reply = (body: unknown, status = 200) => Response.json(body, { status });
   const secret = Deno.env.get("FIREBASE_SERVICE_ACCOUNT");
+  if (req.method === "GET") return reply({ firebase: await checkAccount(secret) });
   if (!secret) return reply({ skipped: "no firebase account" });
   const { token } = await req.json().catch(() => ({}));
   if (typeof token !== "string") return reply({ error: "bad_input" }, 400);
@@ -60,8 +89,14 @@ Deno.serve(async (req) => {
   const messages = data as Message[];
   if (messages.length === 0) return reply({ sent: 0 });
 
-  const account = JSON.parse(secret) as Account;
-  const auth = await accessToken(account);
+  let account: Account;
+  let auth: string;
+  try {
+    account = JSON.parse(secret) as Account;
+    auth = await accessToken(account);
+  } catch {
+    return reply({ error: "firebase_account" }, 500);
+  }
   let sent = 0;
   await Promise.all(messages.flatMap((m) =>
     m.tokens.map(async (to) => {
