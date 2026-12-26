@@ -50,78 +50,6 @@ class TextLink extends StatelessWidget {
       );
 }
 
-class SoftButton extends StatelessWidget {
-  const SoftButton(this.label, {super.key, required this.icon, required this.onTap, this.dark = false});
-
-  final String label;
-  final IconData icon;
-  final VoidCallback onTap;
-  final bool dark;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        height: 46,
-        width: double.infinity,
-        child: OutlinedButton.icon(
-          onPressed: onTap,
-          icon: Icon(icon, size: 18),
-          label: Text(label, style: ts(15, weight: FontWeight.w700, height: 1.3)),
-          style: OutlinedButton.styleFrom(
-            backgroundColor: dark ? C.navy3 : C.bg,
-            foregroundColor: dark ? C.white : C.navy,
-            side: BorderSide(color: dark ? C.navy3 : C.line),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          ),
-        ),
-      );
-}
-
-class Pill extends StatelessWidget {
-  const Pill(this.label, {super.key, required this.background, required this.foreground, this.dot, this.icon});
-
-  final String label;
-  final Color background;
-  final Color foreground;
-  final Color? dot;
-  final IconData? icon;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-        decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(30)),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (dot != null) ...[
-            Container(width: 8, height: 8, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
-            const SizedBox(width: 7),
-          ],
-          if (icon != null) ...[Icon(icon, size: 15, color: foreground), const SizedBox(width: 7)],
-          Text(label, style: ts(13, weight: FontWeight.w700, color: foreground, height: 1.3)),
-        ]),
-      );
-}
-
-class Panel extends StatelessWidget {
-  const Panel({super.key, required this.child, this.dark = false, this.padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 14), this.color, this.border, this.onTap});
-
-  final Widget child;
-  final bool dark;
-  final EdgeInsets padding;
-  final Color? color;
-  final Color? border;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) => Material(
-        color: color ?? (dark ? C.navy2 : C.white),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: border ?? (dark ? C.navy3 : C.line)),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(onTap: onTap, child: Padding(padding: padding, child: SizedBox(width: double.infinity, child: child))),
-      );
-}
-
 /// الكود بخانات كبيرة، دايماً من اليسار لليمين.
 class CodeTiles extends StatelessWidget {
   const CodeTiles(this.code, {super.key});
@@ -134,12 +62,12 @@ class CodeTiles extends StatelessWidget {
         child: Row(textDirection: TextDirection.ltr, mainAxisSize: MainAxisSize.min, children: [
           for (final d in code.split(''))
             Container(
-              width: 56,
-              height: 66,
-              margin: const EdgeInsets.symmetric(horizontal: 5),
+              width: 50,
+              height: 64,
+              margin: const EdgeInsets.symmetric(horizontal: 4),
               alignment: Alignment.center,
-              decoration: BoxDecoration(color: C.navy3, borderRadius: BorderRadius.circular(16)),
-              child: Text(d, style: ts(34, weight: FontWeight.w700, color: C.bus, height: 1.2)),
+              decoration: BoxDecoration(color: C.navy, borderRadius: BorderRadius.circular(14)),
+              child: Text(d, style: ts(32, weight: FontWeight.w700, color: C.bus, height: 1.2)),
             ),
         ]),
       );
@@ -207,28 +135,6 @@ class FillScroll extends StatelessWidget {
             ),
           ),
         ),
-      );
-}
-
-/// الورقة البيضا المدورة اللي تحت.
-class BottomSheetPanel extends StatelessWidget {
-  const BottomSheetPanel({super.key, required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        width: double.infinity,
-        decoration: const BoxDecoration(
-          color: C.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          boxShadow: [BoxShadow(color: Color(0x1A0B1526), blurRadius: 24, offset: Offset(0, -8))],
-        ),
-        child: Column(children: [
-          const SizedBox(height: 10),
-          Container(width: 44, height: 5, decoration: BoxDecoration(color: const Color(0xFFD3DAE6), borderRadius: BorderRadius.circular(3))),
-          Expanded(child: child),
-        ]),
       );
 }
 

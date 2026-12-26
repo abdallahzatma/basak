@@ -9,6 +9,7 @@ import 'config.dart';
 import 'core/arabic.dart';
 import 'core/geo.dart';
 import 'models.dart';
+import 'push.dart';
 
 enum RiderPhase { loading, waiting, live, stale, finished }
 
@@ -72,7 +73,8 @@ BusView describeBus(List<Station> stations, TripInfo trip) {
 
 /// شاشة الموظف: بيسأل كل 15 ثانية والشاشة مفتوحة، وبيحفظ آخر معلومة.
 class RiderController extends ChangeNotifier {
-  RiderController({required this.backend, required this.prefs, required this.link, DateTime Function()? now})
+  RiderController(
+      {required this.backend, required this.prefs, required this.link, DateTime Function()? now, this.pushToken})
       : _now = now ?? DateTime.now {
     final cached = prefs.getString(_cacheKey);
     if (cached != null) {
@@ -85,6 +87,29 @@ class RiderController extends ChangeNotifier {
   final SharedPreferences prefs;
   final RiderLink link;
   final DateTime Function() _now;
+
+  /// للإشعارات المجانية. null يعني مطفية.
+  final PushToken? pushToken;
+
+  bool _pushing = false;
+
+  /// بيسجّل موبايل الموظف ومحطته عند السيرفر مرة، وبعيدها بس إذا تغيرت المحطة.
+  Future<void> _registerPush() async {
+    final id = myStation;
+    final key = 'push:${link.token}';
+    if (pushToken == null || id == null || _pushing || prefs.getString(key) == id) return;
+    _pushing = true;
+    try {
+      final token = await pushToken!();
+      if (token == null) return;
+      await backend.riderPushSet(link.token, token, id);
+      await prefs.setString(key, id);
+    } on Exception catch (e) {
+      debugPrint('push set: $e'); // بالمرة الجاية.
+    } finally {
+      _pushing = false;
+    }
+  }
 
   String get _cacheKey => 'rider_cache:${link.token}';
 
@@ -121,8 +146,56 @@ class RiderController extends ChangeNotifier {
       prefs.remove(_stationKey);
     } else {
       prefs.setString(_stationKey, id);
+      // المشترك بالرسائل: بنبلغ السواق بالمحطة الجديدة.
+      final phone = smsPhone;
+      if (phone != null) unawaited(setSms(phone, station: id));
+      unawaited(_registerPush());
     }
     _notify();
+  }
+
+  String get _smsKey => 'sms:${link.token}';
+
+  /// رقم الموظف إذا طالب رسائل SMS.
+  String? get smsPhone => prefs.getString(_smsKey);
+
+  /// محطة وصلت للسيرفر مع الرقم.
+  String? get _smsStation => prefs.getString('$_smsKey:station');
+
+  /// المحطة تغيرت بدون نت: لسا السواق عنده القديمة.
+  bool get smsPending => smsPhone != null && myStation != null && _smsStation != myStation;
+
+  /// بيرجّع رسالة الخطأ، أو null إذا نجح.
+  Future<String?> setSms(String phone, {String? station}) async {
+    final id = station ?? myStation;
+    if (id == null) return 'اختار محطتك أول';
+    try {
+      await backend.riderSmsSet(link.token, phone, id);
+      await prefs.setString(_smsKey, phone);
+      await prefs.setString('$_smsKey:station', id);
+      _notify();
+      return null;
+    } on NetworkException {
+      return 'ما في نت. جرّب لما يرجع';
+    } on BackendException catch (e) {
+      return e.message;
+    } on AuthException {
+      expired = true;
+      _notify();
+      return 'لازم تدخل كود السواق من جديد';
+    }
+  }
+
+  Future<String?> stopSms() async {
+    try {
+      await backend.riderSmsOff(link.token);
+      await prefs.remove(_smsKey);
+      await prefs.remove('$_smsKey:station');
+      _notify();
+      return null;
+    } on Exception {
+      return 'ما في نت. جرّب لما يرجع';
+    }
   }
 
   int get myIndex => stations.indexWhere((s) => s.id == myStation);
@@ -163,6 +236,8 @@ class RiderController extends ChangeNotifier {
       // من لحظة الإرسال: على نت بطيء المعلومة بتبين أقدم شوي، مش أجدد.
       _apply(s, sent);
       offline = false;
+      if (smsPending) unawaited(setSms(smsPhone!));
+      unawaited(_registerPush());
       await prefs.setString(
         _cacheKey,
         jsonEncode({

@@ -125,6 +125,57 @@ class DemoBackend implements Backend {
   @override
   Future<void> staffLogout(String token) async {}
 
+  Map<String, dynamic> get _sms => (_db['sms'] ??= <String, dynamic>{}) as Map<String, dynamic>;
+
+  @override
+  Future<void> riderSmsSet(String riderToken, String phone, String stationId) async {
+    _net();
+    if (!RegExp(r'^\+?[0-9]{9,15}$').hasMatch(phone)) throw BackendException(backendMessage('bad_phone'));
+    final driver = riderToken.split(':').last;
+    _sms.removeWhere((token, v) => token == riderToken || ((v as Map)['driver'] == driver && v['phone'] == phone));
+    _sms[riderToken] = {'driver': driver, 'phone': phone, 'station_id': stationId};
+    await _save();
+  }
+
+  /// للاختبارات: كم مرة انطلب إرسال إشعارات.
+  int notified = 0;
+  final Map<String, (String, String)> pushTokens = {};
+
+  @override
+  Future<void> riderPushSet(String riderToken, String pushToken, String stationId) async {
+    _net();
+    pushTokens[riderToken] = (pushToken, stationId);
+  }
+
+  @override
+  Future<void> driverNotify(String token) async {
+    _net();
+    notified++;
+  }
+
+  @override
+  Future<void> riderSmsOff(String riderToken) async {
+    _net();
+    _sms.remove(riderToken);
+    await _save();
+  }
+
+  @override
+  Future<List<SmsSub>> driverSmsList(String token) async {
+    final d = _driver(token);
+    return [
+      for (final v in _sms.values)
+        if ((v as Map)['driver'] == d['id']) SmsSub.fromJson(v.cast<String, dynamic>())
+    ];
+  }
+
+  @override
+  Future<void> driverSmsRemove(String token, String phone) async {
+    final d = _driver(token);
+    _sms.removeWhere((_, v) => (v as Map)['driver'] == d['id'] && v['phone'] == phone);
+    await _save();
+  }
+
   @override
   Future<RiderLink> riderJoin(String employeeCode) async {
     _net();

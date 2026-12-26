@@ -5,6 +5,7 @@ import 'package:basak/core/station_detector.dart';
 import 'package:basak/core/eta.dart';
 import 'package:basak/driver/device_guard.dart';
 import 'package:basak/driver/location_source.dart';
+import 'package:basak/driver/sms_outbox.dart';
 import 'package:basak/driver/trip_controller.dart';
 import 'package:basak/models.dart';
 import 'package:basak/rider_controller.dart';
@@ -21,7 +22,15 @@ class NoLocation implements LocationSource {
 class FakeGuard extends AlwaysOnGuard {
   bool gps = true;
   bool data = true;
+  bool smsWorks = true;
   final alerts = <String>[];
+  final sent = <(String, String)>[];
+  @override
+  Future<bool> sendSms(String phone, String text) async {
+    if (!smsWorks) return false;
+    sent.add((phone, text));
+    return true;
+  }
   @override
   Future<bool> gpsOn() async => gps;
   @override
@@ -121,6 +130,112 @@ void main() {
     expect(c.running, isTrue);
     expect(c.online, isFalse);
     expect(guard.alerts.length, 1);
+    await c.end();
+    c.dispose();
+  });
+
+  group('sms', () {
+    test('texts fit one Arabic segment', () {
+      const long = 'دوار المنارة عند مدخل البلدة القديمة من الجهة الشمالية الغربية';
+      for (final t in [smsStarted(long), smsStarted(null), smsNext(long), smsNext('محطة 1')]) {
+        expect(t.length, lessThanOrEqualTo(kSmsLimit), reason: t);
+      }
+    });
+
+    test('one message per employee per event, also with no data and after a restart', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final backend = DemoBackend(prefs);
+      final home = await backend.driverHome('driver:d1');
+      final s = home.stations;
+      final a = await backend.riderJoin(home.employeeCode);
+      await backend.riderSmsSet(a.token, '0599000001', s[1].id);
+      await backend.riderSmsSet('rider2:d1', '0599000002', s[3].id);
+      // نفس الرقم من تسجيل جديد ما بتكرر.
+      await backend.riderSmsSet('rider3:d1', '0599000002', s[3].id);
+      expect((await backend.driverSmsList('driver:d1')).length, 2);
+      expect(() => backend.riderSmsSet(a.token, 'abc', s[1].id), throwsA(isA<BackendException>()));
+
+      var now = DateTime(2026, 12, 27, 7);
+      final guard = FakeGuard();
+      TripController make() => TripController(
+          backend: backend,
+          prefs: prefs,
+          token: 'driver:d1',
+          sourceFor: (_) => NoLocation(),
+          guard: () => guard,
+          now: () => now,
+          smsGap: Duration.zero);
+      var c = make();
+      await c.load();
+      expect(await c.setSmsOn(true), isTrue);
+      await c.start();
+      await c.sms.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(guard.sent.map((m) => m.$1), ['0599000001', '0599000002']);
+
+      // أول محطة مباشرة بعد البدء: ما في رسالة تانية.
+      await c.onFix(Fix(s[0].lat, s[0].lng, 5, now));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(guard.sent.length, 2);
+
+      backend.offline = true;
+      now = now.add(const Duration(minutes: 10));
+      await c.onFix(Fix(s[1].lat, s[1].lng, 5, now));
+      await c.onFix(Fix(s[2].lat, s[2].lng, 5, now));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(guard.sent.length, 3);
+      expect(guard.sent.last.$1, '0599000002');
+      expect(guard.sent.last.$2, contains(s[2].name));
+
+      // التطبيق انسكر ورجع: ولا رسالة بتتكرر.
+      c.dispose();
+      c = make();
+      await c.load();
+      await c.onFix(Fix(s[2].lat, s[2].lng, 5, now));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(guard.sent.length, 3);
+      await c.end();
+      c.dispose();
+    });
+  });
+
+  test('push: the rider registers once per station, the driver asks to notify on new stations', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final backend = DemoBackend(prefs);
+    final link = await backend.riderJoin('482715');
+    var asked = 0;
+    final rider = RiderController(
+        backend: backend,
+        prefs: prefs,
+        link: link,
+        pushToken: () async {
+          asked++;
+          return 'fcm-1';
+        });
+    await rider.refresh();
+    rider.myStation = rider.stations[2].id;
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await rider.refresh();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(asked, 1);
+    expect(backend.pushTokens[link.token], ('fcm-1', rider.stations[2].id));
+    rider.dispose();
+
+    final c = TripController(
+        backend: backend, prefs: prefs, token: 'driver:d1', sourceFor: (_) => NoLocation(), push: true);
+    await c.load();
+    await c.start();
+    await c.flush();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    final s = c.trip!.stations;
+    final before = backend.notified;
+    expect(before, 1);
+    await c.onFix(Fix(s[0].lat, s[0].lng, 5, DateTime.now()));
+    await c.flush();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(backend.notified, 2);
     await c.end();
     c.dispose();
   });

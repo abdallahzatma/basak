@@ -23,6 +23,8 @@ String backendMessage(String code) => switch (code) {
       'phone_taken' => 'رقم الموبايل مستعمل لحساب تاني',
       'bad_input' => 'في خانة ناقصة أو غلط',
       'line_in_use' => 'هالخط إله سواق',
+      'bad_phone' => 'رقم الموبايل غلط',
+      'sms_full' => 'وصل عدد المشتركين بالرسائل للحد. احكي مع السواق',
       _ => 'صار خطأ، جرّب مرة تانية',
     };
 
@@ -32,6 +34,20 @@ abstract class Backend {
 
   Future<RiderLink> riderJoin(String employeeCode);
   Future<RiderSnapshot> riderSnapshot(String riderToken, int? knownVersion);
+
+  /// الموظف بطلب رسائل SMS على رقمه (أو بغيّر محطته)، أو بوقفها.
+  Future<void> riderSmsSet(String riderToken, String phone, String stationId);
+  Future<void> riderSmsOff(String riderToken);
+
+  /// موبايل الموظف ومحطته للإشعارات.
+  Future<void> riderPushSet(String riderToken, String pushToken, String stationId);
+
+  /// بعد ما توصل محطة جديدة للسيرفر: ابعت الإشعارات للموظفين.
+  Future<void> driverNotify(String token);
+
+  /// أرقام المشتركين، للسواق تبعهم بس.
+  Future<List<SmsSub>> driverSmsList(String token);
+  Future<void> driverSmsRemove(String token, String phone);
 
   Future<DriverHome> driverHome(String token);
   Future<void> driverSync(String token, SyncBatch batch);

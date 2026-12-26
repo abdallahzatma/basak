@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'backend/backend.dart';
 import 'backend/demo_backend.dart';
+import 'config.dart';
 import 'driver/device_guard.dart';
 import 'driver/location_source.dart';
 import 'driver/trip_controller.dart';
@@ -49,6 +50,7 @@ class AppState extends ChangeNotifier {
       sourceFor: locationSource ??
           (stations) => simulate ? SimulatedLocationSource(stations) : GpsLocationSource(),
       guard: () => deviceGuard ?? (simulate ? AlwaysOnGuard() : AndroidGuard()),
+      push: kPushConfigured,
     )..load();
   }
 
@@ -90,6 +92,15 @@ class AppState extends ChangeNotifier {
     rider = null;
     await prefs.remove('rider');
     if (r != null) await prefs.remove('rider_cache:${r.token}');
+    final sms = r != null && prefs.containsKey('sms:${r.token}');
+    if (sms) await prefs.remove('sms:${r.token}');
     notifyListeners();
+    if (sms) {
+      try {
+        await backend.riderSmsOff(r.token);
+      } on Exception {
+        // بدون نت: السواق بقدر يشيل الرقم من إعداداته.
+      }
+    }
   }
 }

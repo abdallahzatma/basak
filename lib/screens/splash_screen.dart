@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../art/scenes.dart';
 import '../theme.dart';
+import '../widgets/kit.dart';
 
 class SplashGate extends StatefulWidget {
   const SplashGate({super.key, required this.child});
@@ -37,16 +39,28 @@ class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        backgroundColor: C.navy,
-        body: Center(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Image.asset('assets/logo/basak-icon.png', width: 188),
-            const SizedBox(height: 34),
-            Image.asset('assets/logo/basak-word-white.png', height: 118),
-            const SizedBox(height: 18),
-            Text('باص الشغل وين صار', style: ts(17, weight: FontWeight.w500, color: C.mutedDark)),
-          ]),
-        ),
+  Widget build(BuildContext context) {
+    final short = MediaQuery.sizeOf(context).height < 700;
+    return Scaffold(
+        backgroundColor: const Color(0xFFF4B59F),
+        body: Stack(children: [
+          ArtView(splashScene()),
+          SafeArea(
+            child: Align(
+              alignment: const Alignment(0, -.92),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                LogoBadge(size: short ? 50 : 72),
+                SizedBox(height: short ? 4 : 10),
+                Text('باصك', style: ts(short ? 44 : 64, weight: FontWeight.w800, color: C.navy, height: 1.1)),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Text('وين الباص ومتى بيوصلك، حتى على نت ضعيف',
+                      textAlign: TextAlign.center, style: ts(short ? 13 : 16, weight: FontWeight.w700, color: C.navy)),
+                ),
+              ]),
+            ),
+          ),
+        ]),
       );
+  }
 }

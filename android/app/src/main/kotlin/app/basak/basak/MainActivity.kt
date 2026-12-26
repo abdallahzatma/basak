@@ -16,6 +16,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val context = applicationContext
+        Alerts.busChannel(context)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "basak/device").setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
@@ -37,6 +38,12 @@ class MainActivity : FlutterActivity() {
                         if (call.argument<Boolean>("running") == true) startService(service) else stopService(service)
                         result.success(null)
                     }
+                    "sendSms" -> Sms.send(
+                        context,
+                        call.argument<String>("phone") ?: "",
+                        call.argument<String>("text") ?: "",
+                        result,
+                    )
                     else -> result.notImplemented()
                 }
             } catch (e: Exception) {

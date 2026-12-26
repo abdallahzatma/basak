@@ -39,3 +39,17 @@ const String kSupabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const String kSupabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 
 bool get kDemoMode => kSupabaseUrl.isEmpty || kSupabaseAnonKey.isEmpty;
+
+/// الإشعارات المجانية: أربع قيم من مشروع Firebase تبعك (مش سرية). إذا فاضية
+/// الإشعارات بتضل مطفية وباقي التطبيق شغال عادي.
+const String kFirebaseApiKey = String.fromEnvironment('FIREBASE_API_KEY');
+const String kFirebaseAppId = String.fromEnvironment('FIREBASE_APP_ID');
+const String kFirebaseSenderId = String.fromEnvironment('FIREBASE_SENDER_ID');
+const String kFirebaseProjectId = String.fromEnvironment('FIREBASE_PROJECT_ID');
+
+bool get kPushConfigured =>
+    !kDemoMode &&
+    kFirebaseApiKey.isNotEmpty &&
+    kFirebaseAppId.isNotEmpty &&
+    kFirebaseSenderId.isNotEmpty &&
+    kFirebaseProjectId.isNotEmpty;

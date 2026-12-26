@@ -11,6 +11,7 @@ import '../core/station_detector.dart';
 import '../models.dart';
 import 'device_guard.dart';
 import 'location_source.dart';
+import 'sms_outbox.dart';
 
 class TripEvent {
   TripEvent(this.id, this.stationId, this.at, {this.sent = false});
@@ -81,9 +82,31 @@ class TripController extends ChangeNotifier {
     required this.sourceFor,
     DeviceGuard Function()? guard,
     DateTime Function()? now,
+    this.smsGap = kSmsGap,
+    this.push = false,
   })  : owner = owner ?? token,
         _guard = guard ?? AlwaysOnGuard.new,
         _now = now ?? DateTime.now;
+
+  /// الإشعارات المجانية مجهزة (Firebase).
+  final bool push;
+
+  /// آخر شي انطلب إله إشعار: رقم الرحلة وعدد محطاتها.
+  String? _notified;
+
+  Future<void> _notifyRiders(LocalTrip t) async {
+    final mark = '${t.id}:${t.events.where((e) => e.sent).length}';
+    if (!push || mark == _notified) return;
+    _notified = mark;
+    try {
+      await backend.driverNotify(token);
+    } on NetworkException {
+      _notified = null; // بالمحاولة الجاية.
+    }
+  }
+
+  /// الفاصل بين رسالة والتانية.
+  final Duration smsGap;
 
   final Backend backend;
   final SharedPreferences prefs;
@@ -131,6 +154,49 @@ class TripController extends ChangeNotifier {
   bool _starting = false;
   bool _disposed = false;
 
+  // ---------- رسائل SMS من موبايل السواق ----------
+
+  late final SmsOutbox sms = SmsOutbox(prefs, owner, () => guard, now: _now, gap: smsGap)..onChange = _notify;
+
+  String get _smsListKey => 'sms_list:$owner';
+
+  bool get smsOn => prefs.getBool('sms_on:$owner') ?? false;
+
+  /// المشتركين المحفوظين، عشان الرسائل تنبعت حتى بدون نت.
+  List<SmsSub> get smsSubs => [
+        for (final s in jsonDecode(prefs.getString(_smsListKey) ?? '[]') as List)
+          SmsSub.fromJson((s as Map).cast<String, dynamic>())
+      ];
+
+  /// بيفعّل أو بيوقف. false إذا السواق رفض الإذن.
+  Future<bool> setSmsOn(bool value) async {
+    if (value && !await guard.askSms()) return false;
+    await prefs.setBool('sms_on:$owner', value);
+    if (!value) sms.clear();
+    _notify();
+    if (value) await refreshSms();
+    return true;
+  }
+
+  Future<void> refreshSms() async {
+    try {
+      final list = await backend.driverSmsList(token);
+      await prefs.setString(_smsListKey, jsonEncode([for (final s in list) s.toJson()]));
+    } on NetworkException {
+      // بنستعمل القائمة المحفوظة.
+    } on AuthException {
+      expired = true;
+    } on BackendException catch (e) {
+      debugPrint('sms list: ${e.message}');
+    }
+    _notify();
+  }
+
+  Future<void> removeSmsSub(String phone) async {
+    await backend.driverSmsRemove(token, phone);
+    await refreshSms();
+  }
+
   int get interval => prefs.getInt('send_interval') ?? kSendIntervals.first;
 
   set interval(int seconds) {
@@ -160,6 +226,8 @@ class TripController extends ChangeNotifier {
       if (error == null && trip != null) _listen(source);
       _startTimer();
       _startWatch();
+      sms.newTrip(trip!.id);
+      unawaited(sms.pump());
       // التطبيق انفتح من جديد: التنبيه القديم ما عاد إله لزوم.
       unawaited(guard.clearAlert());
       unawaited(guard.tripRunning(true));
@@ -191,7 +259,8 @@ class TripController extends ChangeNotifier {
     _starting = true;
     try {
       // إذا المسؤول غيّر المحطات بنجيبها، بدون ما نعلّق السواق إذا النت ضعيف.
-      await refreshHome().timeout(const Duration(seconds: 4), onTimeout: () {});
+      await Future.wait([refreshHome(), if (smsOn) refreshSms()])
+          .timeout(const Duration(seconds: 4), onTimeout: () => const []);
       if (trip != null || _disposed) return;
       final h = home;
       if (h == null || h.stations.isEmpty) {
@@ -208,6 +277,8 @@ class TripController extends ChangeNotifier {
       if (error != null) return;
       trip = LocalTrip(id: const Uuid().v4(), startedAt: _now(), stations: List.of(h.stations));
       await _save();
+      sms.newTrip(trip!.id);
+      if (smsOn) sms.started(smsSubs, trip!.stations);
       _listen(source);
       _startTimer();
       _startWatch();
@@ -284,6 +355,7 @@ class TripController extends ChangeNotifier {
     if (i != null) {
       t.lastReached = i;
       t.events.add(TripEvent(const Uuid().v4(), t.stations[i].id, fix.at));
+      if (smsOn) sms.reached(i, smsSubs, t.stations, sinceStart: fix.at.difference(t.startedAt));
     }
     await _save();
     _notify();
@@ -302,6 +374,7 @@ class TripController extends ChangeNotifier {
     _watch?.cancel();
     gpsOff = false;
     dataOff = false;
+    sms.clear();
     unawaited(guard.clearAlert());
     unawaited(guard.tripRunning(false));
     await _sub?.cancel();
@@ -362,6 +435,7 @@ class TripController extends ChangeNotifier {
           if (ended) queue.remove(t);
           online = true;
           lastSentAt = _now();
+          if (!ended) unawaited(_notifyRiders(t));
         }
       } on NetworkException {
         online = false;
@@ -395,6 +469,7 @@ class TripController extends ChangeNotifier {
     _timer?.cancel();
     _watch?.cancel();
     _sub?.cancel();
+    sms.stop();
     super.dispose();
   }
 }

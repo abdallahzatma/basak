@@ -268,3 +268,16 @@ class NewDriverCodes {
   final String loginCode;
   final String employeeCode;
 }
+
+/// موظف طالب رسالة SMS: رقمه ومحطته.
+class SmsSub {
+  const SmsSub({required this.phone, required this.stationId});
+
+  final String phone;
+  final String stationId;
+
+  Map<String, dynamic> toJson() => {'phone': phone, 'station_id': stationId};
+
+  factory SmsSub.fromJson(Map<String, dynamic> j) =>
+      SmsSub(phone: j['phone'] as String, stationId: j['station_id'] as String);
+}

@@ -96,6 +96,39 @@ class SupabaseBackend implements Backend {
       await _map('rider_snapshot', {'p_token': riderToken, 'p_known_version': knownVersion}));
 
   @override
+  Future<void> riderSmsSet(String riderToken, String phone, String stationId) =>
+      _rpc('rider_sms_set', {'p_token': riderToken, 'p_phone': phone, 'p_station_id': stationId});
+
+  @override
+  Future<void> riderSmsOff(String riderToken) => _rpc('rider_sms_off', {'p_token': riderToken});
+
+  @override
+  Future<void> riderPushSet(String riderToken, String pushToken, String stationId) =>
+      _rpc('rider_push_set', {'p_token': riderToken, 'p_fcm_token': pushToken, 'p_station_id': stationId});
+
+  @override
+  Future<void> driverNotify(String token) async {
+    try {
+      await _client
+          .post(Uri.parse('$url/functions/v1/notify'),
+              headers: {'apikey': anonKey, 'Content-Type': 'application/json'}, body: jsonEncode({'token': token}))
+          .timeout(maxTimeout);
+    } catch (_) {
+      throw NetworkException();
+    }
+  }
+
+  @override
+  Future<List<SmsSub>> driverSmsList(String token) async => [
+        for (final s in await _rpc('driver_sms_list', {'p_token': token}) as List)
+          SmsSub.fromJson((s as Map).cast<String, dynamic>())
+      ];
+
+  @override
+  Future<void> driverSmsRemove(String token, String phone) =>
+      _rpc('driver_sms_remove', {'p_token': token, 'p_phone': phone});
+
+  @override
   Future<DriverHome> driverHome(String token) async =>
       DriverHome.fromJson(await _map('driver_home', {'p_token': token}));
 

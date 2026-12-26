@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:permission_handler/permission_handler.dart' as ph;
 
 /// الأشياء اللي لازم تضل شغالة طول الرحلة على موبايل السواق.
 abstract class DeviceGuard {
@@ -18,6 +19,15 @@ abstract class DeviceGuard {
 
   /// بيبدأ/بيوقف خدمة Kotlin اللي بتنبه إذا انسكر التطبيق أثناء الرحلة.
   Future<void> tripRunning(bool running);
+
+  /// إذن إرسال الرسائل. بينطلب مرة وحدة لما السواق يفعّلها.
+  Future<bool> askSms();
+
+  /// true إذا الشبكة أخدت الرسالة.
+  Future<bool> sendSms(String phone, String text);
+
+  /// صفحة التطبيق بإعدادات الموبايل (للأذونات).
+  Future<void> openAppSettings();
 }
 
 /// للمحاكاة والاختبارات.
@@ -36,6 +46,12 @@ class AlwaysOnGuard implements DeviceGuard {
   Future<void> clearAlert() async {}
   @override
   Future<void> tripRunning(bool running) async {}
+  @override
+  Future<bool> askSms() async => true;
+  @override
+  Future<bool> sendSms(String phone, String text) async => true;
+  @override
+  Future<void> openAppSettings() async {}
 }
 
 /// الجزء الأصلي بملف MainActivity.kt.
@@ -78,6 +94,27 @@ class AndroidGuard implements DeviceGuard {
 
   @override
   Future<void> tripRunning(bool running) => _call('tripRunning', {'running': running});
+
+  @override
+  Future<bool> askSms() async => (await ph.Permission.sms.request()).isGranted;
+
+  @override
+  Future<bool> sendSms(String phone, String text) async {
+    try {
+      return await _channel
+              .invokeMethod<bool>('sendSms', {'phone': phone, 'text': text})
+              .timeout(const Duration(seconds: 60), onTimeout: () => true) ??
+          false; // ما وصل جواب: بنعتبرها انبعتت عشان ما تتكرر.
+    } on PlatformException catch (e) {
+      debugPrint('sendSms: ${e.message}');
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> openAppSettings() => ph.openAppSettings();
 
   Future<void> _call(String method, [Map<String, Object>? args]) async {
     try {

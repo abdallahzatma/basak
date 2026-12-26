@@ -1,23 +1,26 @@
 import 'package:flutter/material.dart';
 
+// ألوان التصميم المعتمد.
 abstract final class C {
-  static const navy = Color(0xFF0B1526);
-  static const navy2 = Color(0xFF15233B);
-  static const navy3 = Color(0xFF22324F);
-  static const bus = Color(0xFFFFC21A);
-  static const teal = Color(0xFF12A575);
-  static const tealDark = Color(0xFF07704C);
-  static const coral = Color(0xFFE5484D);
-  static const coralDark = Color(0xFFB4232C);
-  static const amberBg = Color(0xFFFFF3D1);
-  static const bg = Color(0xFFF3F5F9);
+  static const navy = Color(0xFF1B2340); // الحبر
+  static const navy2 = Color(0xFF242D4E);
+  static const navy3 = Color(0xFF333D63);
+  static const bus = Color(0xFFFFC93C);
+  static const olive = Color(0xFF5C7A57);
+  static const oliveDark = Color(0xFF3D5A45);
+  static const teal = Color(0xFF0F6B4F);
+  static const tealDark = Color(0xFF0F6B4F);
+  static const coral = Color(0xFFC4472F);
+  static const coralDark = Color(0xFFA8321F);
+  static const amberBg = Color(0xFFFFF0C7);
+  static const bg = Color(0xFFF6F4F1);
   static const white = Color(0xFFFFFFFF);
-  static const line = Color(0xFFE3E8F0);
-  static const muted = Color(0xFF566277);
+  static const line = Color(0xFFDDD8D2);
+  static const muted = Color(0xFF5A6079);
   static const mutedDark = Color(0xFFA4B3CC);
-  static const mint = Color(0xFFE2F5ED);
-  static const rose = Color(0xFFFDEBEC);
-  static const okOnDark = Color(0xFF6EE7B7);
+  static const mint = Color(0xFFE4F0EA);
+  static const rose = Color(0xFFFBE8E1);
+  static const roadInk = Color(0xFF4A4F68);
 }
 
 const kFont = 'Tajawal';
@@ -36,11 +39,11 @@ ThemeData appTheme() => ThemeData(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         hintStyle: ts(16, color: C.muted),
         border: _border(C.line),
-        enabledBorder: _border(C.line),
-        focusedBorder: _border(C.navy),
+        enabledBorder: _border(C.navy),
+        focusedBorder: _border(C.navy, 3),
       ),
       snackBarTheme: SnackBarThemeData(contentTextStyle: ts(15, color: C.white), behavior: SnackBarBehavior.floating),
     );
 
-OutlineInputBorder _border(Color color) =>
-    OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: color, width: 1.5));
+UnderlineInputBorder _border(Color color, [double width = 2]) => UnderlineInputBorder(
+    borderRadius: const BorderRadius.all(Radius.circular(14)), borderSide: BorderSide(color: color, width: width));

@@ -351,3 +351,147 @@ grant execute on function
   public.admin_add_station(uuid, uuid, text, float8, float8),
   public.admin_move_station(uuid, uuid, int), public.admin_delete_station(uuid, uuid)
 to anon;
+
+-- ---------- رسائل SMS ----------
+
+create table if not exists basak.sms_subs (
+  rider_token uuid primary key references basak.riders on delete cascade,
+  driver_id uuid not null references basak.staff on delete cascade,
+  phone text not null check (phone ~ '^\+?[0-9]{9,15}$'),
+  station_id uuid not null,
+  created_at timestamptz not null default now(),
+  unique (driver_id, phone)
+);
+alter table basak.sms_subs enable row level security;
+
+create or replace function public.rider_sms_set(p_token uuid, p_phone text, p_station_id uuid) returns jsonb
+language plpgsql security definer set search_path = basak, pg_temp as $$
+declare d staff;
+begin
+  select st.* into d from riders r join staff st on st.id = r.driver_id where r.token = p_token;
+  if not found then raise exception 'unauthorized'; end if;
+  if p_phone is null or p_phone !~ '^\+?[0-9]{9,15}$' then
+    return jsonb_build_object('error', 'bad_phone');
+  end if;
+  if not exists (select 1 from stations where id = p_station_id and line_id = d.line_id) then
+    return jsonb_build_object('error', 'bad_input');
+  end if;
+  delete from sms_subs where rider_token = p_token or (driver_id = d.id and phone = p_phone);
+  -- حد للرسائل اللي بتنبعت من شريحة السواق.
+  if (select count(*) from sms_subs where driver_id = d.id) >= 60 then
+    return jsonb_build_object('error', 'sms_full');
+  end if;
+  insert into sms_subs (rider_token, driver_id, phone, station_id) values (p_token, d.id, p_phone, p_station_id);
+  return jsonb_build_object('ok', true);
+end $$;
+
+create or replace function public.rider_sms_off(p_token uuid) returns void
+language sql security definer set search_path = basak, pg_temp as $$
+  delete from sms_subs where rider_token = p_token
+$$;
+
+create or replace function public.driver_sms_list(p_token uuid) returns jsonb
+language plpgsql security definer set search_path = basak, pg_temp as $$
+declare d staff := auth(p_token, 'driver');
+begin
+  return (select coalesce(jsonb_agg(jsonb_build_object('phone', phone, 'station_id', station_id) order by created_at), '[]')
+            from sms_subs where driver_id = d.id);
+end $$;
+
+create or replace function public.driver_sms_remove(p_token uuid, p_phone text) returns void
+language plpgsql security definer set search_path = basak, pg_temp as $$
+declare d staff := auth(p_token, 'driver');
+begin
+  delete from sms_subs where driver_id = d.id and phone = p_phone;
+end $$;
+
+grant execute on function
+  public.rider_sms_set(uuid, text, uuid), public.rider_sms_off(uuid),
+  public.driver_sms_list(uuid), public.driver_sms_remove(uuid, text)
+  to anon;
+
+-- ---------- الإشعارات ----------
+
+alter table basak.riders add column if not exists fcm_token text;
+alter table basak.riders add column if not exists push_station uuid;
+
+create table if not exists basak.pushed (
+  trip_id uuid not null references basak.trips on delete cascade,
+  kind text not null,
+  at timestamptz not null default now(),
+  primary key (trip_id, kind)
+);
+alter table basak.pushed enable row level security;
+
+create or replace function public.rider_push_set(p_token uuid, p_fcm_token text, p_station_id uuid) returns void
+language plpgsql security definer set search_path = basak, pg_temp as $$
+declare d staff;
+begin
+  select st.* into d from riders r join staff st on st.id = r.driver_id where r.token = p_token;
+  if not found then raise exception 'unauthorized'; end if;
+  if length(p_fcm_token) not between 20 and 4096
+     or not exists (select 1 from stations where id = p_station_id and line_id = d.line_id) then
+    raise exception 'bad_input';
+  end if;
+  -- نفس الموبايل بتسجيل أقدم ما بياخد الإشعار مرتين.
+  update riders set fcm_token = null where fcm_token = p_fcm_token and token <> p_token;
+  update riders set fcm_token = p_fcm_token, push_station = p_station_id where token = p_token;
+end $$;
+
+-- بتناديها دالة notify بمفتاح السيرفر بس: بترجّع الإشعارات اللي لسا ما انبعتت
+-- لرحلة السواق وبتعلّمها منبعتة.
+create or replace function public.push_claim(p_token uuid) returns jsonb
+language plpgsql security definer set search_path = basak, pg_temp as $$
+declare
+  d staff := auth(p_token, 'driver');
+  t trips;
+  s record;
+  result jsonb := '[]';
+  tokens jsonb;
+begin
+  select * into t from trips where driver_id = d.id and ended_at is null order by started_at desc limit 1;
+  if not found then return result; end if;
+
+  if t.started_at > now() - interval '10 minutes' then
+    insert into pushed (trip_id, kind) values (t.id, 'start') on conflict do nothing;
+    if found then
+      select jsonb_agg(fcm_token) into tokens from riders where driver_id = d.id and fcm_token is not null;
+      if tokens is not null then
+        result := result || jsonb_build_object('title', 'تحرّك الباص',
+          'body', (select name from lines where id = d.line_id), 'tokens', tokens);
+      end if;
+    end if;
+  end if;
+
+  -- وصل محطة: إشعار للي محطتهم اللي بعدها. الأحداث القديمة (وصلت متأخرة) ما بتنبعت.
+  for s in
+    with line as (select id, name, row_number() over (order by ord) as n from stations where line_id = d.line_id)
+    select a.id, a.name, b.id as next_id from events e
+      join line a on a.id = e.station_id
+      join line b on b.n = a.n + 1
+     where e.trip_id = t.id and e.at > now() - interval '5 minutes'
+       and not (a.n = 1 and e.at < t.started_at + interval '3 minutes')
+     order by e.at
+  loop
+    insert into pushed (trip_id, kind) values (t.id, 'at:' || s.id) on conflict do nothing;
+    if found then
+      select jsonb_agg(fcm_token) into tokens from riders
+       where driver_id = d.id and push_station = s.next_id and fcm_token is not null;
+      if tokens is not null then
+        result := result || jsonb_build_object('title', 'محطتك الجاية، جهّز حالك',
+          'body', 'الباص وصل ' || s.name, 'tokens', tokens);
+      end if;
+    end if;
+  end loop;
+  return result;
+end $$;
+
+-- توكن ما عاد صالح (انحذف التطبيق).
+create or replace function public.push_forget(p_fcm_token text) returns void
+language sql security definer set search_path = basak, pg_temp as $$
+  update riders set fcm_token = null where fcm_token = p_fcm_token
+$$;
+
+revoke execute on function public.push_claim(uuid), public.push_forget(text) from public, anon, authenticated;
+grant execute on function public.push_claim(uuid), public.push_forget(text) to service_role;
+grant execute on function public.rider_push_set(uuid, text, uuid) to anon;

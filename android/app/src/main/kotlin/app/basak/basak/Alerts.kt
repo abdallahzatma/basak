@@ -20,6 +20,14 @@ object Alerts {
 
     fun clear(context: Context) = manager(context).cancel(ID)
 
+    // The channel that bus push notifications arrive on: heads-up, with sound.
+    fun busChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val channel = NotificationChannel("bus_updates", "وين الباص", NotificationManager.IMPORTANCE_HIGH)
+        channel.enableVibration(true)
+        manager(context).createNotificationChannel(channel)
+    }
+
     fun show(context: Context, title: String, text: String) {
         val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

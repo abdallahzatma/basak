@@ -6,6 +6,7 @@ import '../backend/demo_backend.dart';
 import '../config.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/kit.dart';
 
 /// دخول السواق والمسؤول.
 class StaffLoginScreen extends StatefulWidget {
@@ -55,52 +56,26 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        backgroundColor: C.navy,
-        body: SafeArea(
-          bottom: false,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Image.asset('assets/logo/basak-logo-onnavy.png', height: 42),
-                const SizedBox(height: 18),
-                Text('دخول الطاقم', style: ts(28, weight: FontWeight.w700, color: C.white)),
-                Text('للسواق والمسؤول', style: ts(14, color: C.mutedDark)),
-              ]),
-            ),
-            Expanded(
-              child: BottomSheetPanel(
-                child: FillScroll(children: [
-                  Labeled('رقم الموبايل', DigitsField(key: const Key('phone'), controller: _phone, hint: '05X XXX XXXX', maxLength: 15)),
-                  const SizedBox(height: 14),
-                  Labeled('رمز الدخول',
-                      DigitsField(key: const Key('pin'), controller: _code, obscure: true, maxLength: kStaffCodeLength, onSubmitted: (_) => _login())),
-                  const SizedBox(height: 14),
-                  if (_error != null)
-                    Text(_error!, textAlign: TextAlign.center, style: ts(14, weight: FontWeight.w700, color: C.coralDark))
-                  else
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      decoration: BoxDecoration(color: C.bg, borderRadius: BorderRadius.circular(16)),
-                      child: Row(children: [
-                        const Icon(Icons.person_outline_rounded, color: C.muted, size: 20),
-                        const SizedBox(width: 10),
-                        Expanded(child: Text('حسابك بعمله المسؤول، وهو بعطيك الرمز', style: ts(13, color: C.muted))),
-                      ]),
-                    ),
-                  const Spacer(),
-                  const SizedBox(height: 14),
-                  BigButton(_busy ? 'لحظة...' : 'دخول', onTap: _busy ? null : _login),
-                  if (widget.state.demo) ...[
-                    Center(child: TextLink('للتجربة: ادخل كسواق', onTap: () => _login(DemoBackend.driverPhone, DemoBackend.driverCode))),
-                    Center(child: TextLink('للتجربة: ادخل كمسؤول', onTap: () => _login(DemoBackend.adminPhone, DemoBackend.adminCode))),
-                  ],
-                  Center(child: TextLink('أنا موظف', onTap: () => Navigator.of(context).pop())),
-                ]),
-              ),
-            ),
-          ]),
-        ),
+  Widget build(BuildContext context) => ArtPage(
+        header: PageHeader('دخول الطاقم', onBack: () => Navigator.of(context).pop()),
+        driver: true,
+        children: [
+          Labeled('رقم الموبايل', DigitsField(key: const Key('phone'), controller: _phone, hint: '05X XXX XXXX', maxLength: 15)),
+          const SizedBox(height: 16),
+          Labeled('رمز الدخول',
+              DigitsField(key: const Key('pin'), controller: _code, obscure: true, maxLength: kStaffCodeLength, onSubmitted: (_) => _login())),
+          const SizedBox(height: 14),
+          if (_error != null)
+            Text(_error!, textAlign: TextAlign.center, style: ts(14, weight: FontWeight.w800, color: C.coralDark))
+          else
+            Text('حسابك بعمله المسؤول، وهو بعطيك الرمز', textAlign: TextAlign.center, style: ts(13, color: C.muted)),
+          const Spacer(),
+          const SizedBox(height: 14),
+          BigButton(_busy ? 'لحظة...' : 'دخول', color: C.navy, textColor: C.white, onTap: _busy ? null : _login),
+          if (widget.state.demo) ...[
+            Center(child: TextLink('للتجربة: ادخل كسواق', onTap: () => _login(DemoBackend.driverPhone, DemoBackend.driverCode))),
+            Center(child: TextLink('للتجربة: ادخل كمسؤول', onTap: () => _login(DemoBackend.adminPhone, DemoBackend.adminCode))),
+          ],
+        ],
       );
 }
