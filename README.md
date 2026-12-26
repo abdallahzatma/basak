@@ -80,7 +80,7 @@ select basak.create_admin('05XXXXXXXX', 'XXXXXX');
 
 ## الإشعارات المجانية (Firebase)
 
-التطبيق جاهز، وبتضل مطفية لحد ما تعمل هدول:
+مشروع basak-50a42 متوصل (القيم بـ `config.json` و`android/app/src/main/res/values/firebase.xml`)، ودالة `notify` منشورة. بضل بس السر `FIREBASE_SERVICE_ACCOUNT`. لمشروع تاني:
 
 1. من console.firebase.google.com اعمل مشروع (مجاني)، وضيف تطبيق Android باسم الحزمة `app.basak.basak`.
 2. نزّل `google-services.json` وحط منه بـ `config.json` (هدول مش سرية):

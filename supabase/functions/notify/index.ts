@@ -53,7 +53,10 @@ Deno.serve(async (req) => {
 
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const { data, error } = await db.rpc("push_claim", { p_token: token });
-  if (error) return reply({ error: error.message }, error.message === "unauthorized" ? 401 : 500);
+  if (error) {
+    const denied = error.message === "unauthorized";
+    return reply({ error: denied ? "unauthorized" : "server" }, denied ? 401 : 500);
+  }
   const messages = data as Message[];
   if (messages.length === 0) return reply({ sent: 0 });
 

@@ -1,4 +1,8 @@
 {
   "SUPABASE_URL": "https://koviraxmisupviznehek.supabase.co",
-  "SUPABASE_ANON_KEY": "sb_publishable_J3FUj8Bh-Ysh6if0zvry2Q_IUrwwWkJ"
+  "SUPABASE_ANON_KEY": "sb_publishable_J3FUj8Bh-Ysh6if0zvry2Q_IUrwwWkJ",
+  "FIREBASE_API_KEY": "AIzaSyCRcwqjrJdOtLvOlSVmujI6TlAL1bH6NE0",
+  "FIREBASE_APP_ID": "1:574827794511:android:1b7f5b367c4a22afa49a3a",
+  "FIREBASE_SENDER_ID": "574827794511",
+  "FIREBASE_PROJECT_ID": "basak-50a42"
 }

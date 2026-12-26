@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- قيم مشروع Firebase (مش سرية)، نفس اللي بـ config.json. منها بيتشغل Firebase
+     مع التطبيق، حتى لما يصحى بس عشان يعرض إشعار. -->
+<resources>
+    <string name="google_app_id" translatable="false">1:574827794511:android:1b7f5b367c4a22afa49a3a</string>
+    <string name="gcm_defaultSenderId" translatable="false">574827794511</string>
+    <string name="google_api_key" translatable="false">AIzaSyCRcwqjrJdOtLvOlSVmujI6TlAL1bH6NE0</string>
+    <string name="project_id" translatable="false">basak-50a42</string>
+</resources>
