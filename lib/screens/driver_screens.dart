@@ -91,7 +91,9 @@ class _LocationGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final issue = controller.blocker!;
+    final issue = controller.blocker;
+    // الشاشة القديمة بتضل لحظة أثناء الانتقال.
+    if (issue == null) return const SizedBox.shrink();
     final (title, text, button) = switch (issue) {
       LocationIssue.off => ('الـGPS مطفي!', 'شغّل الموقع عشان تكمّل', 'شغّل الموقع'),
       LocationIssue.denied => (
@@ -690,7 +692,9 @@ class _TripView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final trip = controller.trip!;
+    final trip = controller.trip;
+    // الشاشة القديمة بتضل لحظة أثناء الانتقال، بعد ما تخلص الرحلة.
+    if (trip == null) return const SizedBox.shrink();
     final stations = trip.stations;
     final last = trip.lastReached;
     final demo = state.backend is DemoBackend ? state.backend as DemoBackend : null;
@@ -843,7 +847,8 @@ class _TripStops extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final trip = controller.trip!;
+    final trip = controller.trip;
+    if (trip == null) return const SizedBox.shrink();
     final stations = trip.stations;
     final last = trip.lastReached;
     final from = all ? 0 : math.max(0, last - 1);
