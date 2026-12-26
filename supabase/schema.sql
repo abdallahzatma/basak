@@ -1,0 +1,331 @@
+-- باصك: قاعدة البيانات وقواعد الوصول. بتنلصق كلها بـ SQL Editor في Supabase وبتنشغل مرة وحدة.
+-- بعدها اعمل حساب المسؤول:  select basak.create_admin('05XXXXXXXX', '123456');
+--
+-- الفكرة: الجداول بمخطط basak اللي التطبيق ما بقدر يوصله مباشرة، والتطبيق
+-- بس بنادي الدوال اللي تحت، وكل دالة بتتأكد مين اللي بنادي.
+
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+create schema if not exists basak;
+revoke all on schema basak from public;
+
+create or replace function basak.employee_code_length() returns int
+  language sql immutable as 'select 4';  -- لازم تطابق kEmployeeCodeLength بالتطبيق
+
+create table basak.lines (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  version int not null default 1,
+  created_at timestamptz not null default now()
+);
+create table basak.stations (
+  id uuid primary key default gen_random_uuid(),
+  line_id uuid not null references basak.lines on delete cascade,
+  name text not null,
+  lat double precision not null check (lat between -90 and 90),
+  lng double precision not null check (lng between -180 and 180),
+  ord int not null
+);
+create table basak.staff (
+  id uuid primary key default gen_random_uuid(),
+  role text not null check (role in ('admin', 'driver')),
+  name text not null,
+  phone text not null unique,
+  code_hash text not null,
+  employee_code text unique,
+  line_id uuid references basak.lines,
+  check (role = 'admin' or (employee_code is not null and line_id is not null))
+);
+create table basak.sessions (
+  token uuid primary key default gen_random_uuid(),
+  staff_id uuid not null references basak.staff on delete cascade,
+  expires_at timestamptz not null default now() + interval '90 days'
+);
+create table basak.riders (
+  token uuid primary key default gen_random_uuid(),
+  driver_id uuid not null references basak.staff on delete cascade,
+  created_at timestamptz not null default now()
+);
+create table basak.trips (
+  id uuid primary key,
+  driver_id uuid not null references basak.staff on delete cascade,
+  started_at timestamptz not null,
+  ended_at timestamptz,
+  lat double precision,
+  lng double precision,
+  pos_at timestamptz
+);
+create index on basak.trips (driver_id, started_at desc);
+create table basak.events (
+  id uuid primary key,
+  trip_id uuid not null references basak.trips on delete cascade,
+  station_id uuid not null,
+  at timestamptz not null,
+  unique (trip_id, station_id)
+);
+-- محاولات الدخول الغلط، عشان ما حدا يخمّن الأكواد.
+create table basak.failures (
+  kind text not null,
+  key text not null,
+  at timestamptz not null default now()
+);
+create index on basak.failures (kind, at);
+
+alter table basak.lines enable row level security;
+alter table basak.stations enable row level security;
+alter table basak.staff enable row level security;
+alter table basak.sessions enable row level security;
+alter table basak.riders enable row level security;
+alter table basak.trips enable row level security;
+alter table basak.events enable row level security;
+alter table basak.failures enable row level security;
+-- بدون ولا policy: ما في قراءة ولا كتابة مباشرة لأي جدول.
+
+create or replace function basak.create_admin(p_phone text, p_code text, p_name text default 'المسؤول')
+returns void language plpgsql set search_path = basak, extensions, pg_temp as $$
+begin
+  if p_phone !~ '^[0-9]{9,15}$' or p_code !~ '^[0-9]{6}$' then
+    raise exception 'phone = 9-15 digits, code = 6 digits';
+  end if;
+  insert into staff (role, name, phone, code_hash)
+  values ('admin', p_name, p_phone, crypt(p_code, gen_salt('bf')))
+  on conflict (phone) do update set code_hash = excluded.code_hash
+    where staff.role = 'admin';
+  delete from failures where kind like 'login%' and key = p_phone;
+end $$;
+
+create or replace function basak.client_ip() returns text language sql stable as $$
+  select coalesce(split_part(nullif(current_setting('request.headers', true), '')::json ->> 'x-forwarded-for', ',', 1), 'unknown')
+$$;
+
+create or replace function basak.digits(n int) returns text
+language sql volatile set search_path = basak, extensions, pg_temp as $$
+  select string_agg((get_byte(gen_random_bytes(1), 0) % 10)::text, '') from generate_series(1, n)
+$$;
+
+create or replace function basak.auth(p_token uuid, p_role text) returns basak.staff
+language plpgsql set search_path = basak, pg_temp as $$
+declare s basak.staff;
+begin
+  select st.* into s from sessions se join staff st on st.id = se.staff_id
+   where se.token = p_token and se.expires_at > now() and st.role = p_role;
+  if not found then raise exception 'unauthorized'; end if;
+  return s;
+end $$;
+
+create or replace function basak.stations_json(p_line uuid) returns jsonb
+language sql stable set search_path = basak, pg_temp as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'lat', lat, 'lng', lng) order by ord), '[]')
+    from stations where line_id = p_line
+$$;
+
+-- ---------- الدوال اللي بناديها التطبيق ----------
+
+create or replace function public.staff_login(p_phone text, p_code text) returns jsonb
+language plpgsql security definer set search_path = basak, extensions, pg_temp as $$
+declare s staff; t uuid; ip text := client_ip();
+begin
+  delete from failures where at < now() - interval '1 day';
+  if (select count(*) from failures where kind = 'login' and key = p_phone and at > now() - interval '15 minutes') >= 5
+     or (select count(*) from failures where kind = 'login_ip' and key = ip and at > now() - interval '15 minutes') >= 20 then
+    return jsonb_build_object('error', 'too_many');
+  end if;
+  select * into s from staff where phone = p_phone;
+  if not found or s.code_hash <> crypt(p_code, s.code_hash) then
+    insert into failures (kind, key) values ('login', coalesce(p_phone, '')), ('login_ip', ip);
+    return jsonb_build_object('error', 'bad_login');
+  end if;
+  delete from sessions where expires_at < now();
+  insert into sessions (staff_id) values (s.id) returning token into t;
+  return jsonb_build_object('token', t, 'role', s.role, 'name', s.name);
+end $$;
+
+create or replace function public.staff_logout(p_token uuid) returns void
+language sql security definer set search_path = basak, pg_temp as $$
+  delete from sessions where token = p_token
+$$;
+
+create or replace function public.rider_join(p_code text) returns jsonb
+language plpgsql security definer set search_path = basak, pg_temp as $$
+declare d staff; t uuid; ip text := client_ip();
+begin
+  if (select count(*) from failures where kind = 'join' and key = ip and at > now() - interval '15 minutes') >= 10
+     or (select count(*) from failures where kind = 'join' and at > now() - interval '1 hour') >= 200 then
+    return jsonb_build_object('error', 'too_many');
+  end if;
+  select * into d from staff where role = 'driver' and employee_code = p_code;
+  if not found then
+    insert into failures (kind, key) values ('join', ip);
+    return jsonb_build_object('error', 'bad_code');
+  end if;
+  insert into riders (driver_id) values (d.id) returning token into t;
+  return jsonb_build_object('token', t, 'driver_name', d.name,
+                            'line_name', (select name from lines where id = d.line_id));
+end $$;
+
+create or replace function public.rider_snapshot(p_token uuid, p_known_version int default null) returns jsonb
+language plpgsql security definer set search_path = basak, pg_temp as $$
+declare d staff; l lines; t trips; trip jsonb;
+begin
+  select st.* into d from riders r join staff st on st.id = r.driver_id where r.token = p_token;
+  if not found then raise exception 'unauthorized'; end if;
+  select * into l from lines where id = d.line_id;
+  select * into t from trips where driver_id = d.id order by started_at desc limit 1;
+  if found then
+    trip := jsonb_build_object(
+      'started_at', t.started_at, 'ended_at', t.ended_at, 'lat', t.lat, 'lng', t.lng, 'pos_at', t.pos_at,
+      'events', (select coalesce(jsonb_agg(jsonb_build_object('station_id', station_id, 'at', at) order by at), '[]')
+                   from events where trip_id = t.id));
+  end if;
+  return jsonb_build_object(
+    'now', now(), 'line_name', l.name, 'version', l.version,
+    'stations', case when p_known_version is distinct from l.version then stations_json(l.id) end,
+    'trip', trip);
+end $$;
+
+create or replace function public.driver_home(p_token uuid) returns jsonb
+language plpgsql security definer set search_path = basak, pg_temp as $$
+declare d staff := auth(p_token, 'driver');
+begin
+  return jsonb_build_object(
+    'driver_name', d.name, 'employee_code', d.employee_code,
+    'line_name', (select name from lines where id = d.line_id),
+    'stations', stations_json(d.line_id));
+end $$;
+
+-- دفعة وحدة من موبايل السواق. إذا انبعتت مرتين بتنحسب مرة.
+create or replace function public.driver_sync(p_token uuid, p_batch jsonb) returns void
+language plpgsql security definer set search_path = basak, pg_temp as $$
+declare
+  d staff := auth(p_token, 'driver');
+  v_trip uuid := (p_batch ->> 'trip_id')::uuid;
+  v_started timestamptz := now() - (p_batch ->> 'started_ago_ms')::bigint * interval '1 millisecond';
+  v_ended timestamptz := now() - (p_batch ->> 'ended_ago_ms')::bigint * interval '1 millisecond';
+  e jsonb;
+  p jsonb := p_batch -> 'position';
+  v_pos_at timestamptz;
+begin
+  insert into trips (id, driver_id, started_at) values (v_trip, d.id, v_started) on conflict (id) do nothing;
+  if found then
+    update trips set ended_at = v_started where driver_id = d.id and id <> v_trip
+       and ended_at is null and started_at < v_started;
+  end if;
+  if not exists (select 1 from trips where id = v_trip and driver_id = d.id) then
+    raise exception 'unauthorized';
+  end if;
+  update trips set ended_at = coalesce(ended_at, v_ended) where id = v_trip;
+  for e in select * from jsonb_array_elements(coalesce(p_batch -> 'events', '[]')) loop
+    insert into events (id, trip_id, station_id, at)
+    values ((e ->> 'id')::uuid, v_trip, (e ->> 'station_id')::uuid,
+            now() - (e ->> 'ago_ms')::bigint * interval '1 millisecond')
+    on conflict do nothing;
+  end loop;
+  if jsonb_typeof(p) = 'object' then
+    v_pos_at := now() - (p ->> 'ago_ms')::bigint * interval '1 millisecond';
+    update trips set lat = (p ->> 'lat')::float8, lng = (p ->> 'lng')::float8, pos_at = v_pos_at
+     where id = v_trip and (pos_at is null or v_pos_at > pos_at);
+  end if;
+  -- بنحتفظ بأسبوعين رحلات بس.
+  delete from trips where driver_id = d.id and started_at < now() - interval '14 days';
+end $$;
+
+create or replace function public.admin_overview(p_token uuid) returns jsonb
+language plpgsql security definer set search_path = basak, pg_temp as $$
+begin
+  perform auth(p_token, 'admin');
+  return jsonb_build_object(
+    'lines', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'stations', stations_json(id))
+                                        order by created_at), '[]') from lines),
+    'drivers', (select coalesce(jsonb_agg(jsonb_build_object(
+        'id', s.id, 'name', s.name, 'phone', s.phone, 'line_id', s.line_id, 'line_name', l.name,
+        'employee_code', s.employee_code,
+        'on_road', coalesce((select t.ended_at is null and coalesce(t.pos_at, t.started_at) > now() - interval '6 hours'
+                               from trips t where t.driver_id = s.id order by t.started_at desc limit 1), false)
+      ) order by s.name), '[]') from staff s join lines l on l.id = s.line_id where s.role = 'driver'));
+end $$;
+
+create or replace function public.admin_add_line(p_token uuid, p_name text) returns void
+language plpgsql security definer set search_path = basak, pg_temp as $$
+begin
+  perform auth(p_token, 'admin');
+  if coalesce(trim(p_name), '') = '' then raise exception 'bad_input'; end if;
+  insert into lines (name) values (trim(p_name));
+end $$;
+
+create or replace function public.admin_add_driver(p_token uuid, p_name text, p_phone text, p_line_id uuid)
+returns jsonb language plpgsql security definer set search_path = basak, extensions, pg_temp as $$
+declare v_login text; v_employee text; v_id uuid;
+begin
+  perform auth(p_token, 'admin');
+  if coalesce(trim(p_name), '') = '' or p_phone !~ '^[0-9]{9,15}$'
+     or not exists (select 1 from lines where id = p_line_id) then
+    raise exception 'bad_input';
+  end if;
+  if exists (select 1 from staff where phone = p_phone) then raise exception 'phone_taken'; end if;
+  v_login := digits(6);
+  loop
+    v_employee := digits(employee_code_length());
+    exit when not exists (select 1 from staff where employee_code = v_employee);
+  end loop;
+  insert into staff (role, name, phone, code_hash, employee_code, line_id)
+  values ('driver', trim(p_name), p_phone, crypt(v_login, gen_salt('bf')), v_employee, p_line_id)
+  returning id into v_id;
+  return jsonb_build_object('id', v_id, 'login_code', v_login, 'employee_code', v_employee);
+end $$;
+
+create or replace function public.admin_delete_driver(p_token uuid, p_driver_id uuid) returns void
+language plpgsql security definer set search_path = basak, pg_temp as $$
+begin
+  perform auth(p_token, 'admin');
+  delete from staff where id = p_driver_id and role = 'driver';
+end $$;
+
+create or replace function public.admin_add_station(p_token uuid, p_line_id uuid, p_name text, p_lat float8, p_lng float8)
+returns void language plpgsql security definer set search_path = basak, pg_temp as $$
+begin
+  perform auth(p_token, 'admin');
+  if coalesce(trim(p_name), '') = '' then raise exception 'bad_input'; end if;
+  update lines set version = version + 1 where id = p_line_id;
+  if not found then raise exception 'bad_input'; end if;
+  insert into stations (line_id, name, lat, lng, ord)
+  values (p_line_id, trim(p_name), p_lat, p_lng,
+          (select coalesce(max(ord), 0) + 1 from stations where line_id = p_line_id));
+end $$;
+
+create or replace function public.admin_move_station(p_token uuid, p_station_id uuid, p_delta int) returns void
+language plpgsql security definer set search_path = basak, pg_temp as $$
+declare a stations; b stations;
+begin
+  perform auth(p_token, 'admin');
+  select * into a from stations where id = p_station_id;
+  if not found then return; end if;
+  if p_delta < 0 then
+    select * into b from stations where line_id = a.line_id and ord < a.ord order by ord desc limit 1;
+  else
+    select * into b from stations where line_id = a.line_id and ord > a.ord order by ord limit 1;
+  end if;
+  if not found then return; end if;
+  update stations set ord = b.ord where id = a.id;
+  update stations set ord = a.ord where id = b.id;
+  update lines set version = version + 1 where id = a.line_id;
+end $$;
+
+create or replace function public.admin_delete_station(p_token uuid, p_station_id uuid) returns void
+language plpgsql security definer set search_path = basak, pg_temp as $$
+declare v_line uuid;
+begin
+  perform auth(p_token, 'admin');
+  delete from stations where id = p_station_id returning line_id into v_line;
+  if found then update lines set version = version + 1 where id = v_line; end if;
+end $$;
+
+-- التطبيق (anon) بقدر ينادي الدوال العامة بس.
+grant execute on function
+  public.staff_login(text, text), public.staff_logout(uuid),
+  public.rider_join(text), public.rider_snapshot(uuid, int),
+  public.driver_home(uuid), public.driver_sync(uuid, jsonb),
+  public.admin_overview(uuid), public.admin_add_line(uuid, text),
+  public.admin_add_driver(uuid, text, text, uuid), public.admin_delete_driver(uuid, uuid),
+  public.admin_add_station(uuid, uuid, text, float8, float8),
+  public.admin_move_station(uuid, uuid, int), public.admin_delete_station(uuid, uuid)
+to anon;

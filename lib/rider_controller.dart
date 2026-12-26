@@ -1,0 +1,185 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'backend/backend.dart';
+import 'config.dart';
+import 'core/arabic.dart';
+import 'core/geo.dart';
+import 'models.dart';
+
+enum RiderPhase { loading, waiting, live, stale, finished }
+
+/// وين الباص بالنسبة للمحطات.
+class BusView {
+  const BusView({
+    required this.lastReached,
+    required this.fraction,
+    required this.atStation,
+    required this.title,
+    required this.passed,
+  });
+
+  /// ترتيب آخر محطة وصلها، -1 إذا ولا وحدة.
+  final int lastReached;
+
+  /// قديش قطع من الطريق للمحطة الجاية (0 - 1).
+  final double fraction;
+  final bool atStation;
+  final String title;
+  final String passed;
+}
+
+BusView describeBus(List<Station> stations, TripInfo trip) {
+  var last = -1;
+  for (var i = 0; i < stations.length; i++) {
+    if (trip.reached.containsKey(stations[i].id)) last = i;
+  }
+  var fraction = 0.0;
+  var atStation = false;
+  if (last >= 0 && trip.lat != null) {
+    final a = stations[last];
+    final fromLast = distanceMeters(trip.lat!, trip.lng!, a.lat, a.lng);
+    atStation = fromLast <= kStationRadiusMeters;
+    if (!atStation && last + 1 < stations.length) {
+      final b = stations[last + 1];
+      final toNext = distanceMeters(trip.lat!, trip.lng!, b.lat, b.lng);
+      fraction = (fromLast / (fromLast + toNext)).clamp(0.15, 0.85);
+    }
+  }
+  final String title;
+  if (stations.isEmpty) {
+    title = 'الباص بالطريق';
+  } else if (last < 0) {
+    title = 'لسا ما وصل ${stations.first.name}';
+  } else if (last == stations.length - 1) {
+    title = 'وصل ${stations.last.name}';
+  } else if (atStation) {
+    title = 'الباص عند ${stations[last].name}';
+  } else {
+    title = 'الباص بين ${stations[last].name} و ${stations[last + 1].name}';
+  }
+  return BusView(
+    lastReached: last,
+    fraction: fraction,
+    atStation: atStation,
+    title: title,
+    passed: 'قطع ${stationsCount(last + 1)} من ${stations.length}',
+  );
+}
+
+/// شاشة الموظف: بيسأل كل 15 ثانية والشاشة مفتوحة، وبيحفظ آخر معلومة.
+class RiderController extends ChangeNotifier {
+  RiderController({required this.backend, required this.prefs, required this.link, DateTime Function()? now})
+      : _now = now ?? DateTime.now {
+    final cached = prefs.getString(_cacheKey);
+    if (cached != null) {
+      final j = (jsonDecode(cached) as Map).cast<String, dynamic>();
+      _apply(RiderSnapshot.fromJson((j['snapshot'] as Map).cast()), DateTime.parse(j['fetched_at'] as String));
+    }
+  }
+
+  static const pollEvery = Duration(seconds: 15);
+
+  final Backend backend;
+  final SharedPreferences prefs;
+  final RiderLink link;
+  final DateTime Function() _now;
+
+  String get _cacheKey => 'rider_cache:${link.token}';
+
+  List<Station> stations = const [];
+  int? _version;
+  RiderSnapshot? snapshot;
+  DateTime? _fetchedAt;
+  bool offline = false;
+  bool expired = false;
+  bool busy = false;
+
+  Timer? _poll;
+  Timer? _tick;
+  bool _disposed = false;
+
+  void _apply(RiderSnapshot s, DateTime fetchedAt) {
+    if (s.stations != null) stations = s.stations!;
+    _version = s.version;
+    snapshot = s;
+    _fetchedAt = fetchedAt;
+  }
+
+  TripInfo? get trip => snapshot?.trip;
+
+  /// قديش عمر آخر موقع وصل. بنحسبه من ساعة السيرفر، مش ساعة الموبايل.
+  Duration? get age {
+    final s = snapshot;
+    final t = s?.trip;
+    if (s == null || t == null) return null;
+    return s.serverNow.difference(t.positionAt ?? t.startedAt) + _now().difference(_fetchedAt!);
+  }
+
+  RiderPhase get phase {
+    final s = snapshot;
+    if (s == null) return RiderPhase.loading;
+    final t = s.trip;
+    if (t == null) return RiderPhase.waiting;
+    if (t.endedAt != null) {
+      final since = s.serverNow.difference(t.endedAt!) + _now().difference(_fetchedAt!);
+      return since > const Duration(minutes: 30) ? RiderPhase.waiting : RiderPhase.finished;
+    }
+    // رحلة نسي السواق ينهيها.
+    if (age! > const Duration(hours: 6)) return RiderPhase.waiting;
+    return age! > kStaleAfter ? RiderPhase.stale : RiderPhase.live;
+  }
+
+  Future<void> refresh() async {
+    if (busy || _disposed) return;
+    busy = true;
+    _notify();
+    try {
+      final s = await backend.riderSnapshot(link.token, stations.isEmpty ? null : _version);
+      _apply(s, _now());
+      offline = false;
+      await prefs.setString(
+        _cacheKey,
+        jsonEncode({
+          'fetched_at': _fetchedAt!.toIso8601String(),
+          'snapshot': {...s.toJson(), 'stations': [for (final x in stations) x.toJson()]},
+        }),
+      );
+    } on NetworkException {
+      offline = true;
+    } on AuthException {
+      expired = true;
+    } on BackendException {
+      offline = true;
+    } finally {
+      busy = false;
+      _notify();
+    }
+  }
+
+  void resume() {
+    pause();
+    unawaited(refresh());
+    _poll = Timer.periodic(pollEvery, (_) => refresh());
+    _tick = Timer.periodic(const Duration(seconds: 5), (_) => _notify());
+  }
+
+  void pause() {
+    _poll?.cancel();
+    _tick?.cancel();
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    pause();
+    super.dispose();
+  }
+}

@@ -1,0 +1,251 @@
+class Station {
+  const Station({required this.id, required this.name, required this.lat, required this.lng});
+
+  final String id;
+  final String name;
+  final double lat;
+  final double lng;
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'lat': lat, 'lng': lng};
+
+  factory Station.fromJson(Map<String, dynamic> j) => Station(
+        id: j['id'] as String,
+        name: j['name'] as String,
+        lat: (j['lat'] as num).toDouble(),
+        lng: (j['lng'] as num).toDouble(),
+      );
+}
+
+List<Station> stationsFromJson(Object? list) =>
+    [for (final s in (list as List? ?? const [])) Station.fromJson((s as Map).cast<String, dynamic>())];
+
+enum Role { driver, admin }
+
+class StaffSession {
+  const StaffSession({required this.token, required this.role, required this.name, this.phone = ''});
+
+  final String token;
+  final Role role;
+  final String name;
+  final String phone;
+
+  Map<String, dynamic> toJson() => {'token': token, 'role': role.name, 'name': name, 'phone': phone};
+
+  factory StaffSession.fromJson(Map<String, dynamic> j) => StaffSession(
+        token: j['token'] as String,
+        role: Role.values.byName(j['role'] as String),
+        name: j['name'] as String,
+        phone: j['phone'] as String? ?? '',
+      );
+}
+
+class DriverHome {
+  const DriverHome({
+    required this.driverName,
+    required this.lineName,
+    required this.employeeCode,
+    required this.stations,
+  });
+
+  final String driverName;
+  final String lineName;
+  final String employeeCode;
+  final List<Station> stations;
+
+  Map<String, dynamic> toJson() => {
+        'driver_name': driverName,
+        'line_name': lineName,
+        'employee_code': employeeCode,
+        'stations': [for (final s in stations) s.toJson()],
+      };
+
+  factory DriverHome.fromJson(Map<String, dynamic> j) => DriverHome(
+        driverName: j['driver_name'] as String,
+        lineName: j['line_name'] as String,
+        employeeCode: j['employee_code'] as String,
+        stations: stationsFromJson(j['stations']),
+      );
+}
+
+class RiderLink {
+  const RiderLink({required this.token, required this.driverName, required this.lineName});
+
+  final String token;
+  final String driverName;
+  final String lineName;
+
+  Map<String, dynamic> toJson() => {'token': token, 'driver_name': driverName, 'line_name': lineName};
+
+  factory RiderLink.fromJson(Map<String, dynamic> j) => RiderLink(
+        token: j['token'] as String,
+        driverName: j['driver_name'] as String,
+        lineName: j['line_name'] as String,
+      );
+}
+
+class TripInfo {
+  const TripInfo({
+    required this.startedAt,
+    this.endedAt,
+    required this.reached,
+    this.lat,
+    this.lng,
+    this.positionAt,
+  });
+
+  final DateTime startedAt;
+  final DateTime? endedAt;
+
+  /// رقم المحطة (معرّفها) -> وقت الوصول.
+  final Map<String, DateTime> reached;
+  final double? lat;
+  final double? lng;
+  final DateTime? positionAt;
+
+  Map<String, dynamic> toJson() => {
+        'started_at': startedAt.toUtc().toIso8601String(),
+        'ended_at': endedAt?.toUtc().toIso8601String(),
+        'events': [
+          for (final e in reached.entries) {'station_id': e.key, 'at': e.value.toUtc().toIso8601String()}
+        ],
+        'lat': lat,
+        'lng': lng,
+        'pos_at': positionAt?.toUtc().toIso8601String(),
+      };
+
+  factory TripInfo.fromJson(Map<String, dynamic> j) => TripInfo(
+        startedAt: DateTime.parse(j['started_at'] as String),
+        endedAt: j['ended_at'] == null ? null : DateTime.parse(j['ended_at'] as String),
+        reached: {
+          for (final e in (j['events'] as List? ?? const []))
+            (e as Map)['station_id'] as String: DateTime.parse(e['at'] as String)
+        },
+        lat: (j['lat'] as num?)?.toDouble(),
+        lng: (j['lng'] as num?)?.toDouble(),
+        positionAt: j['pos_at'] == null ? null : DateTime.parse(j['pos_at'] as String),
+      );
+}
+
+class RiderSnapshot {
+  const RiderSnapshot({
+    required this.serverNow,
+    required this.lineName,
+    required this.version,
+    this.stations,
+    this.trip,
+  });
+
+  final DateTime serverNow;
+  final String lineName;
+  final int version;
+
+  /// null يعني المحطات ما تغيرت عن النسخة المحفوظة على الموبايل.
+  final List<Station>? stations;
+  final TripInfo? trip;
+
+  Map<String, dynamic> toJson() => {
+        'now': serverNow.toUtc().toIso8601String(),
+        'line_name': lineName,
+        'version': version,
+        'stations': stations == null ? null : [for (final s in stations!) s.toJson()],
+        'trip': trip?.toJson(),
+      };
+
+  factory RiderSnapshot.fromJson(Map<String, dynamic> j) => RiderSnapshot(
+        serverNow: DateTime.parse(j['now'] as String),
+        lineName: j['line_name'] as String,
+        version: (j['version'] as num).toInt(),
+        stations: j['stations'] == null ? null : stationsFromJson(j['stations']),
+        trip: j['trip'] == null ? null : TripInfo.fromJson((j['trip'] as Map).cast<String, dynamic>()),
+      );
+}
+
+/// دفعة وحدة من موبايل السواق. الأوقات بتنبعت كـ «قبل قديش» عشان ساعة
+/// الموبايل إذا غلط ما تأثر على الموظف.
+class SyncBatch {
+  const SyncBatch({
+    required this.tripId,
+    required this.startedAgo,
+    this.endedAgo,
+    required this.events,
+    this.position,
+  });
+
+  final String tripId;
+  final Duration startedAgo;
+  final Duration? endedAgo;
+  final List<({String id, String stationId, Duration ago})> events;
+  final ({double lat, double lng, Duration ago})? position;
+
+  Map<String, dynamic> toJson() => {
+        'trip_id': tripId,
+        'started_ago_ms': startedAgo.inMilliseconds,
+        'ended_ago_ms': endedAgo?.inMilliseconds,
+        'events': [
+          for (final e in events) {'id': e.id, 'station_id': e.stationId, 'ago_ms': e.ago.inMilliseconds}
+        ],
+        'position': position == null
+            ? null
+            : {'lat': position!.lat, 'lng': position!.lng, 'ago_ms': position!.ago.inMilliseconds},
+      };
+}
+
+class AdminLine {
+  const AdminLine({required this.id, required this.name, required this.stations});
+
+  final String id;
+  final String name;
+  final List<Station> stations;
+
+  factory AdminLine.fromJson(Map<String, dynamic> j) =>
+      AdminLine(id: j['id'] as String, name: j['name'] as String, stations: stationsFromJson(j['stations']));
+}
+
+class AdminDriver {
+  const AdminDriver({
+    required this.id,
+    required this.name,
+    required this.phone,
+    required this.lineId,
+    required this.lineName,
+    required this.employeeCode,
+    required this.onRoad,
+  });
+
+  final String id;
+  final String name;
+  final String phone;
+  final String lineId;
+  final String lineName;
+  final String employeeCode;
+  final bool onRoad;
+
+  factory AdminDriver.fromJson(Map<String, dynamic> j) => AdminDriver(
+        id: j['id'] as String,
+        name: j['name'] as String,
+        phone: j['phone'] as String,
+        lineId: j['line_id'] as String,
+        lineName: j['line_name'] as String,
+        employeeCode: j['employee_code'] as String,
+        onRoad: j['on_road'] as bool,
+      );
+}
+
+class AdminOverview {
+  const AdminOverview({required this.lines, required this.drivers});
+
+  final List<AdminLine> lines;
+  final List<AdminDriver> drivers;
+
+  factory AdminOverview.fromJson(Map<String, dynamic> j) => AdminOverview(
+        lines: [for (final l in j['lines'] as List) AdminLine.fromJson((l as Map).cast<String, dynamic>())],
+        drivers: [for (final d in j['drivers'] as List) AdminDriver.fromJson((d as Map).cast<String, dynamic>())],
+      );
+}
+
+class NewDriverCodes {
+  const NewDriverCodes({required this.loginCode, required this.employeeCode});
+
+  final String loginCode;
+  final String employeeCode;
+}

@@ -1,0 +1,180 @@
+import 'package:basak/backend/backend.dart';
+import 'package:basak/backend/demo_backend.dart';
+import 'package:basak/core/arabic.dart';
+import 'package:basak/core/station_detector.dart';
+import 'package:basak/driver/location_source.dart';
+import 'package:basak/driver/trip_controller.dart';
+import 'package:basak/models.dart';
+import 'package:basak/rider_controller.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class NoLocation implements LocationSource {
+  @override
+  Future<String?> prepare() async => null;
+  @override
+  Stream<Fix> fixes() => const Stream.empty();
+}
+
+const stations = [
+  Station(id: 'a', name: 'أ', lat: 31.9000, lng: 35.2000),
+  Station(id: 'b', name: 'ب', lat: 31.9050, lng: 35.2000),
+  Station(id: 'c', name: 'ج', lat: 31.9100, lng: 35.2000),
+  Station(id: 'd', name: 'د', lat: 31.9001, lng: 35.2000), // خط دائري: جنب الأولى
+];
+
+void main() {
+  int? at(int last, double lat, [double accuracy = 10]) =>
+      detectStation(stations: stations, lastReached: last, lat: lat, lng: 35.2, accuracy: accuracy);
+
+  group('station detector', () {
+    test('detects in order', () {
+      expect(at(-1, 31.9000), 0);
+      expect(at(0, 31.9050), 1);
+      expect(at(1, 31.9100), 2);
+      expect(at(2, 31.9001), 3);
+    });
+    test('does not jump to the end of a loop at the start', () => expect(at(0, 31.9000), isNull));
+    test('skips a missed station', () => expect(at(0, 31.9100), 2));
+    test('ignores bad accuracy and far points', () {
+      expect(at(-1, 31.9000, 200), isNull);
+      expect(at(-1, 31.9020), isNull);
+    });
+  });
+
+  test('arabic helpers', () {
+    expect(stationsCount(1), 'محطة وحدة');
+    expect(stationsCount(2), 'محطتين');
+    expect(stationsCount(5), '5 محطات');
+    expect(ago(const Duration(seconds: 20)), 'قبل 20 ثانية');
+    expect(ago(const Duration(minutes: 6)), 'قبل 6 دقايق');
+    expect(westernDigits('٤٨٢٧'), '4827');
+  });
+
+  group('trip end to end on demo backend', () {
+    late DateTime now;
+    late SharedPreferences prefs;
+    late DemoBackend backend;
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      prefs = await SharedPreferences.getInstance();
+      now = DateTime(2026, 12, 27, 6, 45);
+      backend = DemoBackend(prefs, now: () => now);
+    });
+
+    Future<TripController> driver() async {
+      final s = await backend.staffLogin(DemoBackend.driverPhone, DemoBackend.driverCode);
+      final c = TripController(
+          backend: backend, prefs: prefs, token: s.token, sourceFor: (_) => NoLocation(), now: () => now);
+      await c.load();
+      return c;
+    }
+
+    Fix fixAt(Station s) => Fix(s.lat, s.lng, 8, now);
+
+    test('rider sees stations, offline ones arrive later with the right time', () async {
+      final d = await driver();
+      final link = await backend.riderJoin('4827');
+      final rider = RiderController(backend: backend, prefs: prefs, link: link, now: () => now);
+      await rider.refresh();
+      expect(rider.phase, RiderPhase.waiting);
+      expect(rider.stations.length, 5);
+
+      await d.start();
+      final route = d.trip!.stations;
+      await d.onFix(fixAt(route[0]));
+      await rider.refresh();
+      expect(rider.phase, RiderPhase.live);
+      expect(describeBus(rider.stations, rider.trip!).lastReached, 0);
+
+      backend.offline = true;
+      now = now.add(const Duration(minutes: 4));
+      await d.onFix(fixAt(route[1]));
+      final passedAt = now;
+      expect(d.online, isFalse);
+      expect(d.pendingStations, 1);
+      now = now.add(const Duration(minutes: 3));
+      await rider.refresh();
+      expect(rider.offline, isTrue);
+      expect(rider.phase, RiderPhase.stale);
+
+      backend.offline = false;
+      await d.flush();
+      expect(d.pendingStations, 0);
+      await rider.refresh();
+      expect(rider.trip!.reached[route[1].id]!.toUtc(), passedAt.toUtc());
+      // آخر موقع عمره 3 دقايق: لازم يبين قديم حتى لو انبعت هلأ.
+      expect(rider.age, const Duration(minutes: 3));
+      expect(rider.phase, RiderPhase.stale);
+
+      await d.end();
+      expect(d.queue, isEmpty);
+      await rider.refresh();
+      expect(rider.phase, RiderPhase.finished);
+      now = now.add(const Duration(hours: 1));
+      expect(rider.phase, RiderPhase.waiting);
+      d.dispose();
+      rider.dispose();
+    });
+
+    test('a whole trip done offline survives an app restart', () async {
+      var d = await driver();
+      backend.offline = true;
+      await d.start();
+      final route = d.trip!.stations;
+      await d.onFix(fixAt(route[0]));
+      now = now.add(const Duration(minutes: 5));
+      await d.onFix(fixAt(route[1]));
+      await d.end();
+      expect(d.queue.length, 1);
+      d.dispose();
+
+      d = await driver0(prefs, backend, () => now);
+      expect(d.queue.length, 1);
+      expect(d.home, isNotNull, reason: 'cached line is available offline');
+      backend.offline = false;
+      await d.flush();
+      expect(d.queue, isEmpty);
+      final snap = await backend.riderSnapshot('rider:d1', null);
+      expect(snap.trip!.reached.length, 2);
+      expect(snap.trip!.endedAt, isNotNull);
+      d.dispose();
+    });
+
+    test('sending the same batch twice counts once', () async {
+      final batch = SyncBatch(
+          tripId: 't1',
+          startedAgo: Duration.zero,
+          events: [(id: 'e1', stationId: 's1', ago: Duration.zero)]);
+      await backend.driverSync('driver:d1', batch);
+      await backend.driverSync('driver:d1', batch);
+      expect((await backend.riderSnapshot('rider:d1', null)).trip!.reached.length, 1);
+    });
+
+    test('admin adds a driver and a station', () async {
+      final admin = await backend.staffLogin(DemoBackend.adminPhone, DemoBackend.adminCode);
+      final codes = await backend.adminAddDriver(admin.token, 'سواق جديد', '0591234567', 'line-morning');
+      expect(codes.loginCode, hasLength(6));
+      expect(codes.employeeCode, hasLength(4));
+      expect((await backend.staffLogin('0591234567', codes.loginCode)).name, 'سواق جديد');
+      await expectLater(backend.adminAddDriver(admin.token, 'x', '0591234567', 'line-morning'),
+          throwsA(isA<BackendException>()));
+      await backend.adminAddStation(admin.token, 'line-morning', 'جديدة', 31.95, 35.2);
+      var line = (await backend.adminOverview(admin.token)).lines.first;
+      expect(line.stations.last.name, 'جديدة');
+      await backend.adminMoveStation(admin.token, line.stations.last.id, -1);
+      line = (await backend.adminOverview(admin.token)).lines.first;
+      expect(line.stations[4].name, 'جديدة');
+      final snap = await backend.riderSnapshot('rider:d1', 1);
+      expect(snap.stations, isNotNull, reason: 'version changed, so stations are resent');
+      expect((await backend.riderSnapshot('rider:d1', snap.version)).stations, isNull);
+    });
+  });
+}
+
+Future<TripController> driver0(SharedPreferences prefs, DemoBackend backend, DateTime Function() now) async {
+  final c = TripController(backend: backend, prefs: prefs, token: 'driver:d1', sourceFor: (_) => NoLocation(), now: now);
+  await c.load();
+  return c;
+}

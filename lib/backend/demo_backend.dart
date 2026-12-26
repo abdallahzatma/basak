@@ -1,0 +1,309 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
+
+import '../config.dart';
+import '../models.dart';
+import 'backend.dart';
+
+/// وضع التجربة: كل البيانات على نفس الموبايل، بدون سيرفر.
+class DemoBackend implements Backend {
+  DemoBackend(this.prefs, {DateTime Function()? now}) : _now = now ?? DateTime.now {
+    final saved = prefs.getString(_key);
+    // النسخة من JSON بتضمن إنه الأنواع نفسها أول مرة وبعدين.
+    _db = (jsonDecode(saved ?? jsonEncode(_seed())) as Map).cast<String, dynamic>();
+  }
+
+  static const _key = 'demo_db';
+  static const adminPhone = '0500000000';
+  static const adminCode = '000000';
+  static const driverPhone = '0500000001';
+  static const driverCode = '111111';
+
+  final SharedPreferences prefs;
+  final DateTime Function() _now;
+  late Map<String, dynamic> _db;
+
+  /// زر «للتجربة: اقطع النت».
+  bool offline = false;
+
+  static Map<String, dynamic> _seed() {
+    Map<String, dynamic> st(String id, String name, double lat, double lng) =>
+        {'id': id, 'name': name, 'lat': lat, 'lng': lng};
+    return {
+      'lines': [
+        {
+          'id': 'line-morning',
+          'name': 'خط الصبح',
+          'version': 1,
+          'stations': [
+            st('s1', 'نقطة الانطلاق', 31.9000, 35.2000),
+            st('s2', 'محطة 1', 31.9045, 35.2060),
+            st('s3', 'محطة 2', 31.9095, 35.2095),
+            st('s4', 'محطة 3', 31.9120, 35.2170),
+            st('s5', 'مكان الشغل', 31.9170, 35.2220),
+          ],
+        },
+        {
+          'id': 'line-evening',
+          'name': 'خط المسا',
+          'version': 1,
+          'stations': [
+            st('e1', 'مكان الشغل', 31.9170, 35.2220),
+            st('e2', 'محطة 3', 31.9120, 35.2170),
+            st('e3', 'محطة 1', 31.9045, 35.2060),
+            st('e4', 'نقطة الانطلاق', 31.9000, 35.2000),
+          ],
+        },
+      ],
+      'drivers': [
+        {
+          'id': 'd1',
+          'name': 'السواق 1',
+          'phone': driverPhone,
+          'login_code': driverCode,
+          'employee_code': _fit('4827'),
+          'line_id': 'line-morning',
+        },
+        {
+          'id': 'd2',
+          'name': 'السواق 2',
+          'phone': '0500000002',
+          'login_code': '222222',
+          'employee_code': _fit('6153'),
+          'line_id': 'line-evening',
+        },
+      ],
+      'trips': <String, dynamic>{},
+    };
+  }
+
+  static String _fit(String code) => code.padRight(kEmployeeCodeLength, '0').substring(0, kEmployeeCodeLength);
+
+  Future<void> _save() => prefs.setString(_key, jsonEncode(_db));
+
+  void _net() {
+    if (offline) throw NetworkException();
+  }
+
+  List<Map<String, dynamic>> _list(String key) => (_db[key] as List).cast<Map<String, dynamic>>();
+
+  Map<String, dynamic> get _trips => _db['trips'] as Map<String, dynamic>;
+
+  Map<String, dynamic>? _find(String key, bool Function(Map<String, dynamic>) test) =>
+      _list(key).where(test).firstOrNull;
+
+  Map<String, dynamic> _driver(String token) {
+    _net();
+    final d = _find('drivers', (d) => 'driver:${d['id']}' == token);
+    if (d == null) throw AuthException();
+    return d;
+  }
+
+  void _admin(String token) {
+    _net();
+    if (token != 'admin') throw AuthException();
+  }
+
+  Map<String, dynamic> _line(String id) => _find('lines', (l) => l['id'] == id)!;
+
+  List<Map<String, dynamic>> _stations(Map<String, dynamic> line) =>
+      (line['stations'] as List).cast<Map<String, dynamic>>();
+
+  @override
+  Future<StaffSession> staffLogin(String phone, String code) async {
+    _net();
+    if (phone == adminPhone && code == adminCode) {
+      return const StaffSession(token: 'admin', role: Role.admin, name: 'المسؤول');
+    }
+    final d = _find('drivers', (d) => d['phone'] == phone && d['login_code'] == code);
+    if (d == null) throw BackendException(backendMessage('bad_login'));
+    return StaffSession(token: 'driver:${d['id']}', role: Role.driver, name: d['name'] as String);
+  }
+
+  @override
+  Future<void> staffLogout(String token) async {}
+
+  @override
+  Future<RiderLink> riderJoin(String employeeCode) async {
+    _net();
+    final d = _find('drivers', (d) => d['employee_code'] == employeeCode);
+    if (d == null) throw BackendException(backendMessage('bad_code'));
+    return RiderLink(
+      token: 'rider:${d['id']}',
+      driverName: d['name'] as String,
+      lineName: _line(d['line_id'] as String)['name'] as String,
+    );
+  }
+
+  Map<String, dynamic>? _latestTrip(String driverId) {
+    final mine = _trips.values.cast<Map<String, dynamic>>().where((t) => t['driver_id'] == driverId).toList()
+      ..sort((a, b) => (a['started_at'] as String).compareTo(b['started_at'] as String));
+    return mine.lastOrNull;
+  }
+
+  @override
+  Future<RiderSnapshot> riderSnapshot(String riderToken, int? knownVersion) async {
+    _net();
+    final d = _find('drivers', (d) => 'rider:${d['id']}' == riderToken);
+    if (d == null) throw AuthException();
+    final line = _line(d['line_id'] as String);
+    final trip = _latestTrip(d['id'] as String);
+    final version = line['version'] as int;
+    return RiderSnapshot(
+      serverNow: _now(),
+      lineName: line['name'] as String,
+      version: version,
+      stations: knownVersion == version ? null : stationsFromJson(line['stations']),
+      trip: trip == null ? null : TripInfo.fromJson(trip),
+    );
+  }
+
+  @override
+  Future<DriverHome> driverHome(String token) async {
+    final d = _driver(token);
+    final line = _line(d['line_id'] as String);
+    return DriverHome(
+      driverName: d['name'] as String,
+      lineName: line['name'] as String,
+      employeeCode: d['employee_code'] as String,
+      stations: stationsFromJson(line['stations']),
+    );
+  }
+
+  @override
+  Future<void> driverSync(String token, SyncBatch batch) async {
+    final d = _driver(token);
+    final now = _now();
+    String iso(Duration before) => now.subtract(before).toUtc().toIso8601String();
+    final trip = _trips.putIfAbsent(
+      batch.tripId,
+      () => <String, dynamic>{
+        'driver_id': d['id'],
+        'started_at': iso(batch.startedAgo),
+        'ended_at': null,
+        'events': <dynamic>[],
+        'lat': null,
+        'lng': null,
+        'pos_at': null,
+      },
+    ) as Map<String, dynamic>;
+    if (batch.endedAgo != null) trip['ended_at'] ??= iso(batch.endedAgo!);
+    final events = trip['events'] as List;
+    for (final e in batch.events) {
+      if (events.any((x) => (x as Map)['station_id'] == e.stationId)) continue;
+      events.add({'station_id': e.stationId, 'at': iso(e.ago)});
+    }
+    final p = batch.position;
+    if (p != null) {
+      final at = iso(p.ago);
+      if (trip['pos_at'] == null || at.compareTo(trip['pos_at'] as String) > 0) {
+        trip.addAll({'lat': p.lat, 'lng': p.lng, 'pos_at': at});
+      }
+    }
+    await _save();
+  }
+
+  @override
+  Future<AdminOverview> adminOverview(String token) async {
+    _admin(token);
+    return AdminOverview.fromJson({
+      'lines': _list('lines'),
+      'drivers': [
+        for (final d in _list('drivers'))
+          {
+            ...d,
+            'line_name': _line(d['line_id'] as String)['name'],
+            'on_road': _latestTrip(d['id'] as String) != null && _latestTrip(d['id'] as String)!['ended_at'] == null,
+          }
+      ],
+    });
+  }
+
+  @override
+  Future<void> adminAddLine(String token, String name) async {
+    _admin(token);
+    if (name.trim().isEmpty) throw BackendException(backendMessage('bad_input'));
+    (_db['lines'] as List)
+        .add(<String, dynamic>{'id': const Uuid().v4(), 'name': name.trim(), 'version': 1, 'stations': <dynamic>[]});
+    await _save();
+  }
+
+  String _digits(int n) {
+    final r = Random.secure();
+    return List.generate(n, (_) => r.nextInt(10)).join();
+  }
+
+  @override
+  Future<NewDriverCodes> adminAddDriver(String token, String name, String phone, String lineId) async {
+    _admin(token);
+    if (name.trim().isEmpty || phone.length < 9) throw BackendException(backendMessage('bad_input'));
+    if (phone == adminPhone || _find('drivers', (d) => d['phone'] == phone) != null) {
+      throw BackendException(backendMessage('phone_taken'));
+    }
+    final login = _digits(kStaffCodeLength);
+    var employee = _digits(kEmployeeCodeLength);
+    while (_find('drivers', (d) => d['employee_code'] == employee) != null) {
+      employee = _digits(kEmployeeCodeLength);
+    }
+    (_db['drivers'] as List).add(<String, dynamic>{
+      'id': const Uuid().v4(),
+      'name': name.trim(),
+      'phone': phone,
+      'login_code': login,
+      'employee_code': employee,
+      'line_id': lineId,
+    });
+    await _save();
+    return NewDriverCodes(loginCode: login, employeeCode: employee);
+  }
+
+  @override
+  Future<void> adminDeleteDriver(String token, String driverId) async {
+    _admin(token);
+    (_db['drivers'] as List).removeWhere((d) => (d as Map)['id'] == driverId);
+    _trips.removeWhere((_, t) => (t as Map)['driver_id'] == driverId);
+    await _save();
+  }
+
+  Map<String, dynamic> _lineOfStation(String stationId) =>
+      _list('lines').firstWhere((l) => _stations(l).any((s) => s['id'] == stationId));
+
+  Future<void> _changed(Map<String, dynamic> line) {
+    line['version'] = (line['version'] as int) + 1;
+    return _save();
+  }
+
+  @override
+  Future<void> adminAddStation(String token, String lineId, String name, double lat, double lng) async {
+    _admin(token);
+    if (name.trim().isEmpty) throw BackendException(backendMessage('bad_input'));
+    final line = _line(lineId);
+    (line['stations'] as List)
+        .add(<String, dynamic>{'id': const Uuid().v4(), 'name': name.trim(), 'lat': lat, 'lng': lng});
+    await _changed(line);
+  }
+
+  @override
+  Future<void> adminMoveStation(String token, String stationId, int delta) async {
+    _admin(token);
+    final line = _lineOfStation(stationId);
+    final list = line['stations'] as List;
+    final i = list.indexWhere((s) => (s as Map)['id'] == stationId);
+    final j = i + delta;
+    if (j < 0 || j >= list.length) return;
+    final item = list.removeAt(i);
+    list.insert(j, item);
+    await _changed(line);
+  }
+
+  @override
+  Future<void> adminDeleteStation(String token, String stationId) async {
+    _admin(token);
+    final line = _lineOfStation(stationId);
+    (line['stations'] as List).removeWhere((s) => (s as Map)['id'] == stationId);
+    await _changed(line);
+  }
+}
