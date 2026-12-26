@@ -135,14 +135,9 @@ void main() {
   });
 
   group('sms', () {
-    test('texts fit one Arabic segment', () {
-      const long = 'دوار المنارة عند مدخل البلدة القديمة من الجهة الشمالية الغربية';
-      for (final t in [smsStarted(long), smsStarted(null), smsNext(long), smsNext('محطة 1')]) {
-        expect(t.length, lessThanOrEqualTo(kSmsLimit), reason: t);
-      }
-    });
+    test('the text fits one Arabic segment', () => expect(kSmsStarted.length, lessThanOrEqualTo(70)));
 
-    test('one message per employee per event, also with no data and after a restart', () async {
+    test('one message per employee per trip, at departure only, not repeated after a restart', () async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       final backend = DemoBackend(prefs);
@@ -174,27 +169,22 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(guard.sent.map((m) => m.$1), ['0599000001', '0599000002']);
 
-      // أول محطة مباشرة بعد البدء: ما في رسالة تانية.
-      await c.onFix(Fix(s[0].lat, s[0].lng, 5, now));
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(guard.sent.length, 2);
-
+      // المحطات ما بتبعت رسائل، حتى بدون نت.
       backend.offline = true;
       now = now.add(const Duration(minutes: 10));
-      await c.onFix(Fix(s[1].lat, s[1].lng, 5, now));
-      await c.onFix(Fix(s[2].lat, s[2].lng, 5, now));
+      for (final i in [0, 1, 2]) {
+        await c.onFix(Fix(s[i].lat, s[i].lng, 5, now));
+      }
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(guard.sent.length, 3);
-      expect(guard.sent.last.$1, '0599000002');
-      expect(guard.sent.last.$2, contains(s[2].name));
+      expect(guard.sent.length, 2);
 
       // التطبيق انسكر ورجع: ولا رسالة بتتكرر.
       c.dispose();
       c = make();
       await c.load();
-      await c.onFix(Fix(s[2].lat, s[2].lng, 5, now));
+      await c.onFix(Fix(s[3].lat, s[3].lng, 5, now));
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(guard.sent.length, 3);
+      expect(guard.sent.length, 2);
       await c.end();
       c.dispose();
     });

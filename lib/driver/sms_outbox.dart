@@ -6,46 +6,26 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models.dart';
 import 'device_guard.dart';
 
-/// رسالة وحدة بتستوعب 70 حرف عربي. أطول من هيك بتنحسب رسالتين.
-const kSmsLimit = 70;
-
 /// أندرويد بيوقف التطبيق ويسأل السواق إذا بعت 30 رسالة بالدقيقة.
 const kSmsGap = Duration(seconds: 3);
 
-String _fit(String Function(String) build, String name) {
-  var text = build(name);
-  if (text.length <= kSmsLimit) return text;
-  final keep = (name.length - (text.length - kSmsLimit) - 1).clamp(0, name.length);
-  text = build('${name.substring(0, keep)}…');
-  return text.length <= kSmsLimit ? text : text.substring(0, kSmsLimit);
-}
-
-/// «الباص تحرك».
-String smsStarted(String? station) =>
-    station == null ? 'باصك: تحرّك الباص.' : _fit((s) => 'باصك: تحرّك الباص. محطتك: $s', station);
-
-/// «الباص بالمحطة اللي قبلك».
-String smsNext(String previous) => _fit((s) => 'باصك: الباص وصل $s. محطتك الجاية، جهّز حالك.', previous);
+/// أقل من 70 حرف، يعني رسالة وحدة.
+const kSmsStarted = 'باصك: انطلق الباص.';
 
 class _Sms {
-  _Sms(this.phone, this.kind, this.text, this.expires, [this.attempts = 0]);
+  _Sms(this.phone, this.expires, [this.attempts = 0]);
 
   final String phone;
-  final String kind;
-  final String text;
   final DateTime expires;
   int attempts;
 
-  String get key => '$phone|$kind';
+  Map<String, dynamic> toJson() => {'phone': phone, 'expires': expires.toIso8601String(), 'attempts': attempts};
 
-  Map<String, dynamic> toJson() =>
-      {'phone': phone, 'kind': kind, 'text': text, 'expires': expires.toIso8601String(), 'attempts': attempts};
-
-  factory _Sms.fromJson(Map<String, dynamic> j) => _Sms(j['phone'] as String, j['kind'] as String,
-      j['text'] as String, DateTime.parse(j['expires'] as String), j['attempts'] as int);
+  factory _Sms.fromJson(Map<String, dynamic> j) =>
+      _Sms(j['phone'] as String, DateTime.parse(j['expires'] as String), j['attempts'] as int);
 }
 
-/// طابور رسائل السواق: رسالة وحدة لكل موظف لكل حدث بالرحلة، وحدة ورا وحدة.
+/// طابور رسائل السواق: رسالة وحدة لكل موظف بكل رحلة، وحدة ورا وحدة.
 /// بيشتغل بدون نت، لأنه القائمة محفوظة على الموبايل.
 class SmsOutbox {
   SmsOutbox(this.prefs, this.owner, this.guard, {DateTime Function()? now, this.gap = kSmsGap})
@@ -105,30 +85,12 @@ class SmsOutbox {
     unawaited(_save());
   }
 
-  void _add(String phone, String kind, String text, Duration life) {
-    final m = _Sms(phone, kind, text, _now().add(life));
-    if (_done.contains(m.key) || _pending.any((p) => p.key == m.key)) return;
-    _pending.add(m);
-  }
-
-  /// تحرك الباص: رسالة لكل المشتركين. اللي محطته التانية بيعرف إنه هي الجاية.
-  void started(List<SmsSub> subs, List<Station> stations) {
-    final names = {for (final s in stations) s.id: s.name};
+  /// انطلق الباص: رسالة وحدة لكل مشترك بهالرحلة.
+  void started(List<SmsSub> subs) {
+    final expires = _now().add(const Duration(minutes: 15));
     for (final sub in subs) {
-      _add(sub.phone, 'start', smsStarted(names[sub.stationId]), const Duration(minutes: 15));
-    }
-    unawaited(_save());
-    unawaited(pump());
-  }
-
-  /// الباص وصل المحطة i: رسالة للي محطتهم i+1.
-  void reached(int i, List<SmsSub> subs, List<Station> stations, {required Duration sinceStart}) {
-    if (i + 1 >= stations.length) return;
-    // أول محطة هي نقطة الانطلاق: رسالة «تحرك الباص» لسا واصلة، فما بنكررها.
-    if (i == 0 && sinceStart < const Duration(minutes: 3)) return;
-    final next = stations[i + 1].id;
-    for (final sub in subs.where((s) => s.stationId == next)) {
-      _add(sub.phone, 'near', smsNext(stations[i].name), const Duration(minutes: 10));
+      if (_done.contains(sub.phone) || _pending.any((p) => p.phone == sub.phone)) continue;
+      _pending.add(_Sms(sub.phone, expires));
     }
     unawaited(_save());
     unawaited(pump());
@@ -142,13 +104,13 @@ class SmsOutbox {
         final m = _pending.removeAt(0);
         if (_now().isAfter(m.expires)) continue;
         // بنسجلها قبل الإرسال: إذا انطفى التطبيق بالنص، ما بتنبعت مرتين.
-        _done.add(m.key);
+        _done.add(m.phone);
         await _save();
-        final ok = await guard().sendSms(m.phone, m.text);
+        final ok = await guard().sendSms(m.phone, kSmsStarted);
         if (ok) {
           sentCount++;
         } else {
-          _done.remove(m.key);
+          _done.remove(m.phone);
           if (++m.attempts < 3) _pending.add(m);
         }
         await _save();

@@ -278,7 +278,7 @@ class TripController extends ChangeNotifier {
       trip = LocalTrip(id: const Uuid().v4(), startedAt: _now(), stations: List.of(h.stations));
       await _save();
       sms.newTrip(trip!.id);
-      if (smsOn) sms.started(smsSubs, trip!.stations);
+      if (smsOn) sms.started(smsSubs);
       _listen(source);
       _startTimer();
       _startWatch();
@@ -355,7 +355,6 @@ class TripController extends ChangeNotifier {
     if (i != null) {
       t.lastReached = i;
       t.events.add(TripEvent(const Uuid().v4(), t.stations[i].id, fix.at));
-      if (smsOn) sms.reached(i, smsSubs, t.stations, sinceStart: fix.at.difference(t.startedAt));
     }
     await _save();
     _notify();

@@ -60,16 +60,15 @@ class _SmsSheetState extends State<_SmsSheet> {
   @override
   Widget build(BuildContext context) {
     final on = widget.c.smsPhone != null;
-    final i = widget.c.myIndex;
     return SafeArea(
       child: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(20, 20, 20, 12 + MediaQuery.viewInsetsOf(context).bottom),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-          Text('رسالة SMS لما الباص يقرّب', style: ts(20, weight: FontWeight.w800, color: C.navy)),
+          Text('رسالة SMS لما ينطلق الباص', style: ts(20, weight: FontWeight.w800, color: C.navy)),
           const SizedBox(height: 6),
           Text(
-              'بتوصلك رسالة لما يتحرك الباص، ولما يوصل المحطة اللي قبل ${i < 0 ? 'محطتك' : widget.c.stations[i].name}. '
-              'بتيجيك من رقم السواق، حتى لو ما عندك نت. رقمك بشوفه سواقك بس.',
+              'بتوصلك رسالة وحدة بكل رحلة لما ينطلق الباص، من رقم السواق، حتى لو ما عندك نت. '
+              'رقمك بشوفه سواقك بس.',
               style: ts(14, color: C.muted)),
           const SizedBox(height: 14),
           Labeled('رقم موبايلك',
