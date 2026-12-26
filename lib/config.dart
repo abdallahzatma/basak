@@ -1,9 +1,9 @@
 /// إعدادات بتتغير من مكان واحد.
 library;
 
-/// طول كود الموظفين. إذا غيرتوه لـ 6 غيروا كمان basak.employee_code_length()
+/// طول كود الموظفين. إذا غيرتوه غيروا كمان basak.employee_code_length()
 /// بملف supabase/schema.sql.
-const int kEmployeeCodeLength = 4;
+const int kEmployeeCodeLength = 6;
 
 /// طول رمز دخول السواق.
 const int kStaffCodeLength = 6;

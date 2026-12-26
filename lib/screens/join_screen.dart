@@ -59,16 +59,16 @@ class _JoinScreenState extends State<JoinScreen> {
         for (var i = 0; i < kEmployeeCodeLength; i++)
           Flexible(
             child: Container(
-              height: 76,
+              height: 64,
               constraints: const BoxConstraints(maxWidth: 70),
-              margin: const EdgeInsets.symmetric(horizontal: 6),
+              margin: const EdgeInsets.symmetric(horizontal: 4),
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: i < text.length ? C.white : C.bg,
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: i <= text.length ? C.navy : C.line, width: 2),
               ),
-              child: Text(i < text.length ? text[i] : '', style: ts(34, weight: FontWeight.w700, color: C.navy, height: 1.2)),
+              child: Text(i < text.length ? text[i] : '', style: ts(30, weight: FontWeight.w700, color: C.navy, height: 1.2)),
             ),
           ),
       ]),
@@ -131,7 +131,7 @@ class _JoinScreenState extends State<JoinScreen> {
                 ],
                 if (widget.state.demo) ...[
                   const SizedBox(height: 10),
-                  Text('وضع التجربة: جرّب الكود 4827', textAlign: TextAlign.center, style: ts(13, color: C.muted)),
+                  Text('وضع التجربة: جرّب الكود 482715', textAlign: TextAlign.center, style: ts(13, color: C.muted)),
                 ],
                 const Spacer(),
                 const SizedBox(height: 16),

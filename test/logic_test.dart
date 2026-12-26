@@ -75,7 +75,7 @@ void main() {
 
     test('rider sees stations, offline ones arrive later with the right time', () async {
       final d = await driver();
-      final link = await backend.riderJoin('4827');
+      final link = await backend.riderJoin('482715');
       final rider = RiderController(backend: backend, prefs: prefs, link: link, now: () => now);
       await rider.refresh();
       expect(rider.phase, RiderPhase.waiting);
@@ -156,7 +156,7 @@ void main() {
       final admin = await backend.staffLogin(DemoBackend.adminPhone, DemoBackend.adminCode);
       final codes = await backend.adminAddDriver(admin.token, 'سواق جديد', '0591234567', 'line-morning');
       expect(codes.loginCode, hasLength(6));
-      expect(codes.employeeCode, hasLength(4));
+      expect(codes.employeeCode, hasLength(6));
       expect((await backend.staffLogin('0591234567', codes.loginCode)).name, 'سواق جديد');
       await expectLater(backend.adminAddDriver(admin.token, 'x', '0591234567', 'line-morning'),
           throwsA(isA<BackendException>()));

@@ -10,7 +10,7 @@ create schema if not exists basak;
 revoke all on schema basak from public;
 
 create or replace function basak.employee_code_length() returns int
-  language sql immutable as 'select 4';  -- لازم تطابق kEmployeeCodeLength بالتطبيق
+  language sql immutable as 'select 6';  -- لازم تطابق kEmployeeCodeLength بالتطبيق
 
 create table basak.lines (
   id uuid primary key default gen_random_uuid(),

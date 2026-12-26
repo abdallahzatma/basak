@@ -64,7 +64,7 @@ class DemoBackend implements Backend {
           'name': 'السواق 1',
           'phone': driverPhone,
           'login_code': driverCode,
-          'employee_code': _fit('4827'),
+          'employee_code': '482715',
           'line_id': 'line-morning',
         },
         {
@@ -72,7 +72,7 @@ class DemoBackend implements Backend {
           'name': 'السواق 2',
           'phone': '0500000002',
           'login_code': '222222',
-          'employee_code': _fit('6153'),
+          'employee_code': '615324',
           'line_id': 'line-evening',
         },
       ],
@@ -80,7 +80,6 @@ class DemoBackend implements Backend {
     };
   }
 
-  static String _fit(String code) => code.padRight(kEmployeeCodeLength, '0').substring(0, kEmployeeCodeLength);
 
   Future<void> _save() => prefs.setString(_key, jsonEncode(_db));
 
