@@ -9,6 +9,7 @@ import '../backend/backend.dart';
 import '../config.dart';
 import '../core/station_detector.dart';
 import '../models.dart';
+import 'device_guard.dart';
 import 'location_source.dart';
 
 class TripEvent {
@@ -78,8 +79,10 @@ class TripController extends ChangeNotifier {
     required this.token,
     String? owner,
     required this.sourceFor,
+    DeviceGuard Function()? guard,
     DateTime Function()? now,
   })  : owner = owner ?? token,
+        _guard = guard ?? AlwaysOnGuard.new,
         _now = now ?? DateTime.now;
 
   final Backend backend;
@@ -90,6 +93,15 @@ class TripController extends ChangeNotifier {
   final String owner;
   final LocationSource Function(List<Station>) sourceFor;
   final DateTime Function() _now;
+  final DeviceGuard Function() _guard;
+
+  DeviceGuard get guard => _guard();
+
+  /// أثناء الرحلة (أو عند محاولة البدء): في شي مطفي.
+  bool gpsOff = false;
+  bool dataOff = false;
+  Timer? _watch;
+  bool _checking = false;
 
   String get _tripKey => 'trip:$owner';
   String get _queueKey => 'trip_queue:$owner';
@@ -147,6 +159,11 @@ class TripController extends ChangeNotifier {
       error = await _prepare(source);
       if (error == null && trip != null) _listen(source);
       _startTimer();
+      _startWatch();
+      // التطبيق انفتح من جديد: التنبيه القديم ما عاد إله لزوم.
+      unawaited(guard.clearAlert());
+      unawaited(guard.tripRunning(true));
+      unawaited(checkDevice());
     }
     _notify();
     await refreshHome();
@@ -181,6 +198,11 @@ class TripController extends ChangeNotifier {
         error = h == null ? 'بدنا نت أول مرة عشان نجيب المحطات' : 'خطك ما إله محطات لسا. احكي مع المسؤول';
         return;
       }
+      await checkDevice();
+      if (gpsOff || dataOff) {
+        error = gpsOff ? 'شغّل الـGPS عشان تبدأ الرحلة' : 'شغّل بيانات الموبايل عشان تبدأ الرحلة';
+        return;
+      }
       final source = sourceFor(h.stations);
       error = await _prepare(source);
       if (error != null) return;
@@ -188,6 +210,8 @@ class TripController extends ChangeNotifier {
       await _save();
       _listen(source);
       _startTimer();
+      _startWatch();
+      unawaited(guard.tripRunning(true));
       unawaited(flush());
     } finally {
       _starting = false;
@@ -200,6 +224,44 @@ class TripController extends ChangeNotifier {
       return await source.prepare();
     } on Exception {
       return 'ما قدرنا نشغّل الموقع. تأكد من إذن الموقع وجرّب مرة تانية';
+    }
+  }
+
+  void _startWatch() {
+    _watch?.cancel();
+    _watch = Timer.periodic(const Duration(seconds: 4), (_) => checkDevice());
+  }
+
+  /// بيتأكد إنه الـGPS والبيانات مشغلين، وبنبّه السواق إذا انطفوا أثناء الرحلة.
+  Future<void> checkDevice() async {
+    if (_checking || _disposed) return;
+    _checking = true;
+    try {
+      final g = guard;
+      final noGps = !await g.gpsOn();
+      final noData = !await g.dataOn();
+      if (noGps == gpsOff && noData == dataOff) return;
+      final gpsWasOff = gpsOff;
+      gpsOff = noGps;
+      dataOff = noData;
+      if (trip != null) {
+        if (noGps || noData) {
+          await g.alert(noGps ? 'الـGPS مطفي' : 'بيانات الموبايل مطفية',
+              noGps ? 'شغّله هلأ، الموظفين مش شايفين وين الباص' : 'شغّلها عشان يوصل مكانك للموظفين');
+        } else {
+          await g.clearAlert();
+          error = null;
+        }
+        // بعد ما يرجع الـGPS بنعيد تشغيل القراءة.
+        if (gpsWasOff && !noGps) {
+          final source = sourceFor(trip!.stations);
+          if (await _prepare(source) == null && trip != null) _listen(source);
+        }
+        if (gpsWasOff != noGps) unawaited(flush());
+      }
+      _notify();
+    } finally {
+      _checking = false;
     }
   }
 
@@ -226,7 +288,8 @@ class TripController extends ChangeNotifier {
     await _save();
     _notify();
     // المحطة بتنبعت فوراً، والموقع حسب المدة اللي اختارها السواق.
-    final due = _lastAttempt == null || _now().difference(_lastAttempt!).inSeconds >= interval;
+    final wait = online || interval < kRetrySeconds ? interval : kRetrySeconds;
+    final due = _lastAttempt == null || _now().difference(_lastAttempt!).inSeconds >= wait;
     if (i != null || due) await flush();
   }
 
@@ -236,6 +299,11 @@ class TripController extends ChangeNotifier {
     t.endedAt = _now();
     trip = null;
     queue.add(t);
+    _watch?.cancel();
+    gpsOff = false;
+    dataOff = false;
+    unawaited(guard.clearAlert());
+    unawaited(guard.tripRunning(false));
     await _sub?.cancel();
     _sub = null;
     await _save();
@@ -253,6 +321,7 @@ class TripController extends ChangeNotifier {
     final fix = t.lastFix;
     return SyncBatch(
       tripId: t.id,
+      gpsOff: identical(t, trip) && gpsOff,
       startedAgo: now.difference(t.startedAt),
       endedAgo: t.endedAt == null ? null : now.difference(t.endedAt!),
       events: [
@@ -278,7 +347,13 @@ class TripController extends ChangeNotifier {
         for (final t in [...queue, ?trip]) {
           final ended = t.endedAt != null;
           final batch = _batch(t);
-          await backend.driverSync(token, batch);
+          try {
+            await backend.driverSync(token, batch);
+          } on BackendException catch (e) {
+            // رحلة قديمة السيرفر رافضها ما لازم توقف الرحلة الحالية.
+            error = e.message;
+            continue;
+          }
           final ids = {for (final e in batch.events) e.id};
           for (final e in t.events) {
             if (ids.contains(e.id)) e.sent = true;
@@ -293,9 +368,6 @@ class TripController extends ChangeNotifier {
         _again = false;
       } on AuthException {
         expired = true;
-        _again = false;
-      } on BackendException catch (e) {
-        error = e.message;
         _again = false;
       }
       await _save();
@@ -321,6 +393,7 @@ class TripController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _timer?.cancel();
+    _watch?.cancel();
     _sub?.cancel();
     super.dispose();
   }

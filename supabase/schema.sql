@@ -53,7 +53,8 @@ create table basak.trips (
   ended_at timestamptz,
   lat double precision,
   lng double precision,
-  pos_at timestamptz
+  pos_at timestamptz,
+  gps_off boolean not null default false
 );
 create index on basak.trips (driver_id, started_at desc);
 create table basak.events (
@@ -119,6 +120,23 @@ language sql stable set search_path = basak, pg_temp as $$
     from stations where line_id = p_line
 $$;
 
+-- الوقت المعتاد بالثواني بين كل محطة واللي بعدها (وسيط آخر 10 رحلات على الخط).
+create or replace function basak.typical_json(p_line uuid) returns jsonb
+language sql stable set search_path = basak, pg_temp as $$
+  with s as (select id, row_number() over (order by ord) as n from stations where line_id = p_line),
+  recent as (select t.id from trips t join staff st on st.id = t.driver_id
+              where st.line_id = p_line order by t.started_at desc limit 10),
+  d as (select a.n, extract(epoch from eb.at - ea.at) as sec
+          from s a join s b on b.n = a.n + 1
+          join events ea on ea.station_id = a.id and ea.trip_id in (select id from recent)
+          join events eb on eb.station_id = b.id and eb.trip_id = ea.trip_id)
+  select coalesce(jsonb_agg(
+           (select round(percentile_cont(0.5) within group (order by sec))::int
+              from d where d.n = s.n and d.sec between 10 and 7200)
+           order by s.n), '[]')
+    from s where s.n < (select count(*) from s)
+$$;
+
 -- ---------- الدوال اللي بناديها التطبيق ----------
 
 create or replace function public.staff_login(p_phone text, p_code text) returns jsonb
@@ -174,13 +192,15 @@ begin
   if found then
     trip := jsonb_build_object(
       'started_at', t.started_at, 'ended_at', t.ended_at, 'lat', t.lat, 'lng', t.lng, 'pos_at', t.pos_at,
+      'gps_off', t.gps_off,
       'events', (select coalesce(jsonb_agg(jsonb_build_object('station_id', station_id, 'at', at) order by at), '[]')
                    from events where trip_id = t.id));
   end if;
   return jsonb_build_object(
     'now', now(), 'line_name', l.name, 'version', l.version,
     'stations', case when p_known_version is distinct from l.version then stations_json(l.id) end,
-    'trip', trip);
+    'trip', trip,
+    'typical', typical_json(l.id));
 end $$;
 
 create or replace function public.driver_home(p_token uuid) returns jsonb
@@ -213,7 +233,9 @@ begin
   if not exists (select 1 from trips where id = v_trip and driver_id = d.id) then
     raise exception 'unauthorized';
   end if;
-  update trips set ended_at = coalesce(ended_at, v_ended) where id = v_trip;
+  update trips set ended_at = coalesce(ended_at, v_ended),
+                   gps_off = coalesce((p_batch ->> 'gps_off')::boolean, false)
+   where id = v_trip;
   for e in select * from jsonb_array_elements(coalesce(p_batch -> 'events', '[]')) loop
     insert into events (id, trip_id, station_id, at)
     values ((e ->> 'id')::uuid, v_trip, (e ->> 'station_id')::uuid,

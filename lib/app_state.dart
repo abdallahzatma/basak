@@ -5,13 +5,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'backend/backend.dart';
 import 'backend/demo_backend.dart';
+import 'driver/device_guard.dart';
 import 'driver/location_source.dart';
 import 'driver/trip_controller.dart';
 import 'models.dart';
 
 /// الدخول المحفوظ على الموبايل، ومتحكم رحلة السواق.
 class AppState extends ChangeNotifier {
-  AppState(this.backend, this.prefs, {this.locationSource}) {
+  AppState(this.backend, this.prefs, {this.locationSource, this.deviceGuard}) {
     final s = prefs.getString('staff');
     if (s != null) staff = StaffSession.fromJson((jsonDecode(s) as Map).cast());
     final r = prefs.getString('rider');
@@ -24,6 +25,7 @@ class AppState extends ChangeNotifier {
 
   /// للاختبارات.
   final LocationSource Function(List<Station>)? locationSource;
+  final DeviceGuard? deviceGuard;
   StaffSession? staff;
   RiderLink? rider;
   TripController? trips;
@@ -46,6 +48,7 @@ class AppState extends ChangeNotifier {
       owner: staff!.phone,
       sourceFor: locationSource ??
           (stations) => simulate ? SimulatedLocationSource(stations) : GpsLocationSource(),
+      guard: () => deviceGuard ?? (simulate ? AlwaysOnGuard() : AndroidGuard()),
     )..load();
   }
 

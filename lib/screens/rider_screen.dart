@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
+import '../config.dart';
 import '../core/arabic.dart';
+import '../core/eta.dart';
 import '../models.dart';
 import '../rider_controller.dart';
 import '../theme.dart';
@@ -175,7 +177,88 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
         const SizedBox(height: 4),
         if (phase == RiderPhase.waiting)
           Text('أول ما السواق يكبس «ابدأ»، بتشوف الباص هون', textAlign: TextAlign.center, style: ts(14, color: C.muted)),
+        if (_c.stations.isNotEmpty) ...[const SizedBox(height: 6), _stationLink()],
       ]);
+
+  Widget _stationLink() {
+    final i = _c.myIndex;
+    return TextLink(i < 0 ? 'اختار محطتك' : 'محطتك: ${_c.stations[i].name} (غيّرها)', onTap: _pickStation, color: C.navy);
+  }
+
+  Future<void> _pickStation() async {
+    final id = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(vertical: 8), children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+            child: Text('من أي محطة بتركب؟', style: ts(19, weight: FontWeight.w700, color: C.navy)),
+          ),
+          for (final s in _c.stations)
+            ListTile(
+              title: Text(s.name, style: ts(17, weight: FontWeight.w500, color: C.navy)),
+              trailing: s.id == _c.myStation ? const Icon(Icons.check_rounded, color: C.navy) : null,
+              onTap: () => Navigator.pop(context, s.id),
+            ),
+        ]),
+      ),
+    );
+    if (id != null && mounted) _c.myStation = id;
+  }
+
+  /// «قديش بدو يوصل محطتي». تقدير، ومعه عمر المعلومة.
+  Widget _etaCard(RiderPhase phase, TripInfo trip, BusView bus) {
+    final m = _c.myIndex;
+    if (m < 0) {
+      return BigButton('اختار محطتك، وشوف بعد قديش بوصلك', height: 52, color: C.amberBg, onTap: _pickStation);
+    }
+    final age = _c.age!;
+    final old = 'آخر معلومة ${ago(age)}';
+    String title;
+    String sub;
+    if (m <= bus.lastReached) {
+      final at = trip.reached[_c.stations[m].id];
+      final here = m == bus.lastReached && bus.atStation && phase == RiderPhase.live;
+      title = here ? 'الباص عند محطتك هلأ' : 'الباص مر من محطتك';
+      sub = at == null ? old : 'وصلها الساعة ${clock(at)}';
+    } else {
+      final eta = age > kNoEstimateAfter
+          ? null
+          : estimateArrival(stations: _c.stations, typical: _c.typical, trip: trip, target: m);
+      if (eta == null) {
+        title = 'ما بنقدر نقدّر وقت الوصول هلأ';
+        sub = old;
+      } else {
+        final left = eta.arrival.difference(_c.serverTime!);
+        if (left > const Duration(seconds: 90)) {
+          title = 'بوصل محطتك بعد حوالي ${minutesText(left)}';
+        } else if (left > Duration.zero) {
+          title = 'قرّب على محطتك: دقيقة أو أقل';
+        } else {
+          title = phase == RiderPhase.live ? 'المفروض يوصل محطتك هلأ' : 'ممكن يكون وصل محطتك';
+        }
+        final basis = eta.rough ? 'تقدير تقريبي' : 'تقدير من رحلات سابقة';
+        sub = phase == RiderPhase.stale ? '$basis، و$old' : '$basis، الساعة ${clock(eta.arrival)}';
+      }
+    }
+    final stale = phase == RiderPhase.stale;
+    return Material(
+      color: stale ? C.bg : C.amberBg,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: _pickStation,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('محطتك: ${_c.stations[m].name}', style: ts(13, weight: FontWeight.w700, color: C.muted)),
+            Text(title, style: ts(21, weight: FontWeight.w800, color: C.navy)),
+            Text(sub, style: ts(13, color: C.muted)),
+          ]),
+        ),
+      ),
+    );
+  }
 
   Widget _trip(RiderPhase phase, TripInfo trip, BusView bus) {
     final age = _c.age!;
@@ -183,6 +266,13 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
     final last = bus.lastReached;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (_c.offline) _offlineNote(),
+      if (trip.gpsOff && phase != RiderPhase.finished)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Text('الـGPS مطفي عند السواق. المكان اللي شايفه قديم.',
+              textAlign: TextAlign.center, style: ts(14, weight: FontWeight.w700, color: C.coralDark)),
+        ),
+      if (phase != RiderPhase.finished) ...[_etaCard(phase, trip, bus), const SizedBox(height: 10)],
       if (phase == RiderPhase.stale) ...[
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -218,6 +308,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
         timeAt: (i) => trip.reached[stations[i].id],
         busAfter: phase == RiderPhase.finished || last < 0 || bus.atStation ? null : last,
         stale: phase == RiderPhase.stale,
+        note: (i) => i == _c.myIndex ? 'محطتك' : null,
       ),
     ]);
   }

@@ -81,8 +81,6 @@ class RiderController extends ChangeNotifier {
     }
   }
 
-  static const pollEvery = Duration(seconds: 15);
-
   final Backend backend;
   final SharedPreferences prefs;
   final RiderLink link;
@@ -98,8 +96,8 @@ class RiderController extends ChangeNotifier {
   bool expired = false;
   bool busy = false;
 
-  Timer? _poll;
   Timer? _tick;
+  DateTime? _lastAttempt;
   bool _disposed = false;
 
   void _apply(RiderSnapshot s, DateTime fetchedAt) {
@@ -110,6 +108,27 @@ class RiderController extends ChangeNotifier {
   }
 
   TripInfo? get trip => snapshot?.trip;
+
+  List<int?> get typical => snapshot?.typical ?? const [];
+
+  String get _stationKey => 'my_station:${link.token}';
+
+  /// محطة الموظف، محفوظة على موبايله بس.
+  String? get myStation => prefs.getString(_stationKey);
+
+  set myStation(String? id) {
+    if (id == null) {
+      prefs.remove(_stationKey);
+    } else {
+      prefs.setString(_stationKey, id);
+    }
+    _notify();
+  }
+
+  int get myIndex => stations.indexWhere((s) => s.id == myStation);
+
+  /// ساعة السيرفر التقديرية هلأ، وبتكمل تمشي والنت قاطع.
+  DateTime? get serverTime => snapshot?.serverNow.add(_now().difference(_fetchedAt!));
 
   /// قديش عمر آخر موقع وصل. بنحسبه من ساعة السيرفر، مش ساعة الموبايل.
   Duration? get age {
@@ -136,10 +155,13 @@ class RiderController extends ChangeNotifier {
   Future<void> refresh() async {
     if (busy || _disposed) return;
     busy = true;
+    final sent = _now();
+    _lastAttempt = sent;
     _notify();
     try {
       final s = await backend.riderSnapshot(link.token, stations.isEmpty ? null : _version);
-      _apply(s, _now());
+      // من لحظة الإرسال: على نت بطيء المعلومة بتبين أقدم شوي، مش أجدد.
+      _apply(s, sent);
       offline = false;
       await prefs.setString(
         _cacheKey,
@@ -160,17 +182,23 @@ class RiderController extends ChangeNotifier {
     }
   }
 
+  /// أقل أسئلة لما ما في رحلة، عشان الحزمة.
+  Duration get pollEvery =>
+      phase == RiderPhase.waiting || phase == RiderPhase.finished ? kPollIdle : kPollLive;
+
   void resume() {
     pause();
     unawaited(refresh());
-    _poll = Timer.periodic(pollEvery, (_) => refresh());
-    _tick = Timer.periodic(const Duration(seconds: 5), (_) => _notify());
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_lastAttempt == null || _now().difference(_lastAttempt!) >= pollEvery) {
+        unawaited(refresh());
+      } else {
+        _notify();
+      }
+    });
   }
 
-  void pause() {
-    _poll?.cancel();
-    _tick?.cancel();
-  }
+  void pause() => _tick?.cancel();
 
   void _notify() {
     if (!_disposed) notifyListeners();

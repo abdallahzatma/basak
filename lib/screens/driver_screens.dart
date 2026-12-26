@@ -171,6 +171,10 @@ class _StartView extends StatelessWidget {
         const SizedBox(height: 10),
         Text(controller.error!, textAlign: TextAlign.center, style: ts(14, weight: FontWeight.w700, color: const Color(0xFFFFB4B6))),
       ],
+      if (controller.gpsOff || controller.dataOff) ...[
+        const SizedBox(height: 10),
+        _DeviceAlert(controller: controller),
+      ],
       const Spacer(),
       const SizedBox(height: 18),
       Center(
@@ -199,6 +203,33 @@ class _StartView extends StatelessWidget {
       Text('كبسة وحدة، وبعدها ما تلمس الموبايل وإنت سايق', textAlign: TextAlign.center, style: ts(13, color: C.mutedDark)),
       const Spacer(),
     ]);
+  }
+}
+
+/// تنبيه أحمر كبير: الـGPS أو البيانات مطفيين.
+class _DeviceAlert extends StatelessWidget {
+  const _DeviceAlert({required this.controller});
+
+  final TripController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final gps = controller.gpsOff;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: C.coralDark, borderRadius: BorderRadius.circular(16)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(gps ? 'الـGPS مطفي!' : 'بيانات الموبايل مطفية!',
+            textAlign: TextAlign.center, style: ts(26, weight: FontWeight.w800, color: C.white)),
+        Text(gps ? 'الموظفين مش شايفين وين الباص' : 'مكانك مش عم يوصل للموظفين',
+            textAlign: TextAlign.center, style: ts(15, color: C.white)),
+        const SizedBox(height: 10),
+        BigButton(gps ? 'شغّل الـGPS' : 'شغّل البيانات',
+            color: C.white,
+            textColor: C.coralDark,
+            onTap: gps ? controller.guard.openGpsSettings : controller.guard.openDataSettings),
+      ]),
+    );
   }
 }
 
@@ -247,6 +278,10 @@ class _TripView extends StatelessWidget {
           if (controller.error != null) ...[
             Text(controller.error!, style: ts(14, weight: FontWeight.w700, color: const Color(0xFFFFB4B6))),
             const SizedBox(height: 8),
+          ],
+          if (controller.gpsOff || controller.dataOff) ...[
+            _DeviceAlert(controller: controller),
+            const SizedBox(height: 12),
           ],
           if (!controller.online) _offlineCard(pending) else _nextCard(next, last, stations.length),
           const SizedBox(height: 16),

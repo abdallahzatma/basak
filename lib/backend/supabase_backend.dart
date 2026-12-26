@@ -1,14 +1,25 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 
 import '../models.dart';
 import 'backend.dart';
 
 /// بيكلم دوال قاعدة البيانات (supabase/schema.sql) بطلبات HTTP صغيرة.
 class SupabaseBackend implements Backend {
-  SupabaseBackend(this.url, this.anonKey, {http.Client? client}) : _client = client ?? http.Client();
+  SupabaseBackend(this.url, this.anonKey, {http.Client? client, this.timeout = const Duration(seconds: 20)})
+      : _client = client ?? defaultClient();
+
+  /// بنخلي الاتصال مفتوح بين الطلبات: فتح اتصال HTTPS جديد بكلف حوالي 5 كيلو
+  /// من الحزمة، أكتر من الطلب نفسه. الافتراضي 15 ثانية وما بكفي لمدد 30 و60.
+  static http.Client defaultClient() => IOClient(HttpClient()
+    ..idleTimeout = const Duration(seconds: 120)
+    ..connectionTimeout = const Duration(seconds: 12));
+
+  final Duration timeout;
 
   final String url;
   final String anonKey;
@@ -16,27 +27,31 @@ class SupabaseBackend implements Backend {
 
   Future<Object?> _rpc(String fn, Map<String, dynamic> args) async {
     final http.Response res;
+    // إذا النت علّق بنلغي الطلب نفسه، مش بس بنبطل نستناه.
+    final abort = Completer<void>();
+    final timer = Timer(timeout, abort.complete);
     try {
-      res = await _client
-          .post(
-            Uri.parse('$url/rest/v1/rpc/$fn'),
-            headers: {
-              'apikey': anonKey,
-              // مفاتيح sb_publishable_ مش JWT، فبتنبعت بـ apikey بس.
-              if (anonKey.startsWith('eyJ')) 'Authorization': 'Bearer $anonKey',
-              'Content-Type': 'application/json',
-            },
-            body: jsonEncode(args),
-          )
-          .timeout(const Duration(seconds: 25));
-    } on TimeoutException {
-      throw NetworkException();
-    } on http.ClientException {
-      throw NetworkException();
+      final request = http.AbortableRequest('POST', Uri.parse('$url/rest/v1/rpc/$fn'), abortTrigger: abort.future)
+        ..followRedirects = false
+        ..headers.addAll({
+          'apikey': anonKey,
+          // مفاتيح sb_publishable_ مش JWT، فبتنبعت بـ apikey بس.
+          if (anonKey.startsWith('eyJ')) 'Authorization': 'Bearer $anonKey',
+          'Content-Type': 'application/json',
+        })
+        ..body = jsonEncode(args);
+      res = await http.Response.fromStream(await _client.send(request));
     } catch (_) {
       throw NetworkException();
+    } finally {
+      timer.cancel();
     }
-    if (res.statusCode >= 500) throw NetworkException();
+    final status = res.statusCode;
+    // تحويل (3xx) يعني غالباً صفحة شركة الاتصالات لما تخلص الحزمة. لو حسبناه
+    // نجاح بنمسح محطات ما وصلت للسيرفر.
+    if (status < 200 || (status >= 300 && status < 400) || status == 408 || status == 429 || status >= 500) {
+      throw NetworkException();
+    }
     final Object? body;
     try {
       body = res.body.isEmpty ? null : jsonDecode(utf8.decode(res.bodyBytes));

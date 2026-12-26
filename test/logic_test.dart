@@ -2,6 +2,8 @@ import 'package:basak/backend/backend.dart';
 import 'package:basak/backend/demo_backend.dart';
 import 'package:basak/core/arabic.dart';
 import 'package:basak/core/station_detector.dart';
+import 'package:basak/core/eta.dart';
+import 'package:basak/driver/device_guard.dart';
 import 'package:basak/driver/location_source.dart';
 import 'package:basak/driver/trip_controller.dart';
 import 'package:basak/models.dart';
@@ -14,6 +16,18 @@ class NoLocation implements LocationSource {
   Future<String?> prepare() async => null;
   @override
   Stream<Fix> fixes() => const Stream.empty();
+}
+
+class FakeGuard extends AlwaysOnGuard {
+  bool gps = true;
+  bool data = true;
+  final alerts = <String>[];
+  @override
+  Future<bool> gpsOn() async => gps;
+  @override
+  Future<bool> dataOn() async => data;
+  @override
+  Future<void> alert(String title, String text) async => alerts.add(title);
 }
 
 const stations = [
@@ -40,6 +54,75 @@ void main() {
       expect(at(-1, 31.9000, 200), isNull);
       expect(at(-1, 31.9020), isNull);
     });
+  });
+
+  group('eta', () {
+    final t0 = DateTime(2026, 12, 27, 7);
+    TripInfo trip({Map<String, DateTime> reached = const {}, double? lat, DateTime? at}) =>
+        TripInfo(startedAt: t0, reached: reached, lat: lat, lng: lat == null ? null : 35.2, positionAt: at);
+    final line = stations.sublist(0, 3);
+
+    test('uses past segment times and the current progress', () {
+      final eta = estimateArrival(
+          stations: line,
+          typical: [200, 300],
+          trip: trip(reached: {'a': t0}, lat: 31.9025, at: t0.add(const Duration(seconds: 90))),
+          target: 2)!;
+      // نص المقطع الأول (100 ثانية) + المقطع التاني (300).
+      expect(eta.arrival.difference(t0).inSeconds, inInclusiveRange(488, 492));
+      expect(eta.rough, isFalse);
+    });
+    test('without history it is marked rough', () {
+      final eta = estimateArrival(stations: line, typical: const [], trip: trip(reached: {'a': t0}), target: 1)!;
+      expect(eta.rough, isTrue);
+      expect(eta.arrival.isAfter(t0.add(const Duration(seconds: 60))), isTrue);
+    });
+    test('none once the bus passed the station, or with no information', () {
+      expect(estimateArrival(stations: line, typical: const [], trip: trip(reached: {'b': t0}), target: 1), isNull);
+      expect(estimateArrival(stations: line, typical: const [], trip: trip(), target: 1), isNull);
+    });
+  });
+
+  test('trip needs GPS and data, and alerts if they are turned off', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final backend = DemoBackend(prefs);
+    final guard = FakeGuard()..gps = false;
+    final c = TripController(
+        backend: backend, prefs: prefs, token: 'driver:d1', sourceFor: (_) => NoLocation(), guard: () => guard);
+    await c.load();
+    await c.start();
+    expect(c.running, isFalse);
+    expect(c.error, contains('GPS'));
+    guard
+      ..gps = true
+      ..data = false;
+    await c.start();
+    expect(c.running, isFalse);
+    expect(c.error, contains('بيانات'));
+    guard.data = true;
+    await c.start();
+    expect(c.running, isTrue);
+
+    guard.gps = false;
+    await c.checkDevice();
+    await c.flush();
+    expect(guard.alerts, ['الـGPS مطفي']);
+    expect((await backend.riderSnapshot('rider:d1', null)).trip!.gpsOff, isTrue);
+    guard.gps = true;
+    await c.checkDevice();
+    await c.flush();
+    expect((await backend.riderSnapshot('rider:d1', null)).trip!.gpsOff, isFalse);
+
+    // النت ضعيف (الإرسال بيفشل) بس البيانات مشغلة: الرحلة بتكمل بدون تنبيه.
+    backend.offline = true;
+    await c.checkDevice();
+    await c.flush();
+    expect(c.running, isTrue);
+    expect(c.online, isFalse);
+    expect(guard.alerts.length, 1);
+    await c.end();
+    c.dispose();
   });
 
   test('arabic helpers', () {

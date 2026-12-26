@@ -91,8 +91,11 @@ class TripInfo {
     this.lat,
     this.lng,
     this.positionAt,
+    this.gpsOff = false,
   });
 
+  /// الـGPS مطفي على موبايل السواق (حسب آخر إرسال).
+  final bool gpsOff;
   final DateTime startedAt;
   final DateTime? endedAt;
 
@@ -111,6 +114,7 @@ class TripInfo {
         'lat': lat,
         'lng': lng,
         'pos_at': positionAt?.toUtc().toIso8601String(),
+        'gps_off': gpsOff,
       };
 
   factory TripInfo.fromJson(Map<String, dynamic> j) => TripInfo(
@@ -123,6 +127,7 @@ class TripInfo {
         lat: (j['lat'] as num?)?.toDouble(),
         lng: (j['lng'] as num?)?.toDouble(),
         positionAt: j['pos_at'] == null ? null : DateTime.parse(j['pos_at'] as String),
+        gpsOff: j['gps_off'] as bool? ?? false,
       );
 }
 
@@ -133,6 +138,7 @@ class RiderSnapshot {
     required this.version,
     this.stations,
     this.trip,
+    this.typical = const [],
   });
 
   final DateTime serverNow;
@@ -143,7 +149,11 @@ class RiderSnapshot {
   final List<Station>? stations;
   final TripInfo? trip;
 
+  /// الثواني المعتادة بين كل محطة واللي بعدها من رحلات سابقة (null = ما بنعرف).
+  final List<int?> typical;
+
   Map<String, dynamic> toJson() => {
+        'typical': typical,
         'now': serverNow.toUtc().toIso8601String(),
         'line_name': lineName,
         'version': version,
@@ -157,6 +167,7 @@ class RiderSnapshot {
         version: (j['version'] as num).toInt(),
         stations: j['stations'] == null ? null : stationsFromJson(j['stations']),
         trip: j['trip'] == null ? null : TripInfo.fromJson((j['trip'] as Map).cast<String, dynamic>()),
+        typical: [for (final s in (j['typical'] as List? ?? const [])) (s as num?)?.toInt()],
       );
 }
 
@@ -169,7 +180,10 @@ class SyncBatch {
     this.endedAgo,
     required this.events,
     this.position,
+    this.gpsOff = false,
   });
+
+  final bool gpsOff;
 
   final String tripId;
   final Duration startedAgo;
@@ -179,6 +193,7 @@ class SyncBatch {
 
   Map<String, dynamic> toJson() => {
         'trip_id': tripId,
+        if (gpsOff) 'gps_off': true,
         'started_ago_ms': startedAgo.inMilliseconds,
         'ended_ago_ms': endedAgo?.inMilliseconds,
         'events': [
@@ -186,7 +201,11 @@ class SyncBatch {
         ],
         'position': position == null
             ? null
-            : {'lat': position!.lat, 'lng': position!.lng, 'ago_ms': position!.ago.inMilliseconds},
+            : {
+                'lat': double.parse(position!.lat.toStringAsFixed(5)),
+                'lng': double.parse(position!.lng.toStringAsFixed(5)),
+                'ago_ms': position!.ago.inMilliseconds,
+              },
       };
 }
 

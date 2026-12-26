@@ -17,6 +17,20 @@ const double kMaxAccuracyMeters = 60;
 /// اختيارات «كل قديش ينبعت موقعك» بالثواني.
 const List<int> kSendIntervals = [15, 30, 60];
 
+/// لما الإرسال يفشل، السواق بيعيد المحاولة بعد هالمدة (أو أقل منها).
+const int kRetrySeconds = 10;
+
+/// كل قديش بيسأل موبايل الموظف: والباص بالطريق، ولما ما في رحلة.
+const Duration kPollLive = Duration(seconds: 15);
+const Duration kPollIdle = Duration(seconds: 60);
+
+/// تقدير الوصول بدون رحلات سابقة: سرعة بالمتر بالثانية، والطريق أطول من الخط المستقيم.
+const double kAssumedSpeed = 7;
+const double kRoadFactor = 1.3;
+
+/// إذا المعلومة أقدم من هيك ما بنعرض تقدير وصول.
+const Duration kNoEstimateAfter = Duration(minutes: 20);
+
 /// بعدها بتظهر «معلومة قديمة» للموظف.
 const Duration kStaleAfter = Duration(minutes: 2);
 

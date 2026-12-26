@@ -78,7 +78,10 @@ class _AdminShellState extends State<AdminShell> {
     unawaited(_load());
     // حالة «بالطريق» بتتجدد لحالها.
     _timer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (_tab == 0 && state.staff != null) unawaited(_load(quiet: true));
+      final visible = WidgetsBinding.instance.lifecycleState != AppLifecycleState.paused &&
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.hidden;
+      // ما بنصرف حزمة والتطبيق مش قدام المسؤول.
+      if (visible && _tab == 0 && state.staff != null) unawaited(_load(quiet: true));
     });
   }
 

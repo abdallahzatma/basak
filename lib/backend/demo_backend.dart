@@ -143,6 +143,33 @@ class DemoBackend implements Backend {
     return mine.lastOrNull;
   }
 
+  /// الوسيط لكل مقطع من آخر 10 رحلات على الخط (مثل schema.sql).
+  List<int?> _typical(Map<String, dynamic> line) {
+    final stations = _stations(line);
+    final drivers = {for (final d in _list('drivers')) if (d['line_id'] == line['id']) d['id']};
+    final trips = _trips.values.cast<Map<String, dynamic>>().where((t) => drivers.contains(t['driver_id'])).toList()
+      ..sort((a, b) => (b['started_at'] as String).compareTo(a['started_at'] as String));
+    final times = [
+      for (final t in trips.take(10))
+        {for (final e in t['events'] as List) (e as Map)['station_id']: DateTime.parse(e['at'] as String)}
+    ];
+    return [
+      for (var i = 0; i + 1 < stations.length; i++)
+        _median([
+          for (final t in times)
+            if (t[stations[i]['id']] != null && t[stations[i + 1]['id']] != null)
+              t[stations[i + 1]['id']]!.difference(t[stations[i]['id']]!).inSeconds
+        ]..removeWhere((s) => s < 10 || s > 7200))
+    ];
+  }
+
+  static int? _median(List<int> values) {
+    if (values.isEmpty) return null;
+    values.sort();
+    final m = values.length ~/ 2;
+    return values.length.isOdd ? values[m] : (values[m - 1] + values[m]) ~/ 2;
+  }
+
   @override
   Future<RiderSnapshot> riderSnapshot(String riderToken, int? knownVersion) async {
     _net();
@@ -157,6 +184,7 @@ class DemoBackend implements Backend {
       version: version,
       stations: knownVersion == version ? null : stationsFromJson(line['stations']),
       trip: trip == null ? null : TripInfo.fromJson(trip),
+      typical: _typical(line),
     );
   }
 
@@ -190,6 +218,7 @@ class DemoBackend implements Backend {
       },
     ) as Map<String, dynamic>;
     if (batch.endedAgo != null) trip['ended_at'] ??= iso(batch.endedAgo!);
+    trip['gps_off'] = batch.gpsOff;
     final events = trip['events'] as List;
     for (final e in batch.events) {
       if (events.any((x) => (x as Map)['station_id'] == e.stationId)) continue;
