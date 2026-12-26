@@ -25,7 +25,9 @@ String backendMessage(String code) => switch (code) {
       'bad_input' => 'في اشي ناقص أو غلط، راجع الخانات',
       'line_in_use' => 'هالخط إله سواق من قبل',
       'bad_phone' => kBadPhone,
-      'sms_full' => 'ما في مكان لأرقام جديدة بالرسائل. احكي مع السواق',
+      'sms_full' => 'وصلت لـ60 رقم لهالسواق، وما بنقدر نضيف كمان',
+      'sms_dup' => 'هالرقم مضاف من قبل لهالسواق',
+      'sms_admin' => 'أرقام الرسائل صار المسؤول يضيفها. احكي معه',
       _ => 'صار في غلط. جرّب كمان مرة',
     };
 
@@ -35,10 +37,6 @@ abstract class Backend {
 
   Future<RiderLink> riderJoin(String employeeCode);
   Future<RiderSnapshot> riderSnapshot(String riderToken, int? knownVersion);
-
-  /// الموظف بطلب رسائل SMS على رقمه (أو بغيّر محطته)، أو بوقفها.
-  Future<void> riderSmsSet(String riderToken, String phone, String stationId);
-  Future<void> riderSmsOff(String riderToken);
 
   /// موبايل الموظف ومحطته للإشعارات.
   Future<void> riderPushSet(String riderToken, String pushToken, String stationId);
@@ -61,9 +59,8 @@ abstract class Backend {
   /// بعد ما توصل محطة جديدة للسيرفر: ابعت الإشعارات للموظفين.
   Future<void> driverNotify(String token);
 
-  /// أرقام المشتركين، للسواق تبعهم بس.
+  /// الأرقام اللي ضافها المسؤول لهالسواق.
   Future<List<SmsSub>> driverSmsList(String token);
-  Future<void> driverSmsRemove(String token, String phone);
 
   Future<DriverHome> driverHome(String token);
   Future<void> driverSync(String token, SyncBatch batch);
@@ -78,6 +75,9 @@ abstract class Backend {
   /// رحلات من يوم ليوم (بما فيهم)، وأيام العطل.
   Future<AdminReport> adminReport(String token, DateTime from, DateTime to);
   Future<void> adminSetSms(String token, String start, String broken);
+  Future<List<SmsSub>> adminSmsList(String token);
+  Future<void> adminSmsAdd(String token, String driverId, String name, String phone, String stationId);
+  Future<void> adminSmsRemove(String token, String id);
   Future<void> adminAddLine(String token, String name);
   Future<NewDriverCodes> adminAddDriver(String token, String name, String phone, String lineId);
   Future<void> adminDeleteDriver(String token, String driverId);
@@ -92,6 +92,10 @@ abstract class Backend {
 
   /// مواعيد المحطة بالجدول (دقايق من نص الليل، أو null).
   Future<void> adminSetStationTimes(String token, String stationId, int? arrive, int? depart);
+
+  /// مواعيد رحلة الرجعة لنفس المحطة.
+  Future<void> adminSetStationBackTimes(String token, String stationId, int? arrive, int? depart);
+  Future<void> adminSetLineReportBack(String token, String lineId, int? report);
 
   /// متى لازم يكون سواق الخط موجود.
   Future<void> adminSetLineReport(String token, String lineId, int? report);

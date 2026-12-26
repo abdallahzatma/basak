@@ -1,7 +1,24 @@
+import 'core/direction.dart';
 import 'core/sms_text.dart';
 
 class Station {
-  const Station({required this.id, required this.name, required this.lat, required this.lng, this.arrive, this.depart});
+  const Station(
+      {required this.id,
+      required this.name,
+      required this.lat,
+      required this.lng,
+      this.arrive,
+      this.depart,
+      this.backArrive,
+      this.backDepart});
+
+  /// مواعيد رحلة الرجعة (المسا).
+  final int? backArrive;
+  final int? backDepart;
+
+  /// نفس المحطة بمواعيد الرجعة.
+  Station forBack() => Station(
+      id: id, name: name, lat: lat, lng: lng, arrive: backArrive, depart: backDepart, backArrive: arrive, backDepart: depart);
 
   /// الموعد بالجدول (دقايق من نص الليل): متى بيوصل الباص ومتى بيطلع.
   final int? arrive;
@@ -12,7 +29,16 @@ class Station {
   final double lat;
   final double lng;
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'lat': lat, 'lng': lng, 'arrive': arrive, 'depart': depart};
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'lat': lat,
+        'lng': lng,
+        'arrive': arrive,
+        'depart': depart,
+        'back_arrive': backArrive,
+        'back_depart': backDepart,
+      };
 
   factory Station.fromJson(Map<String, dynamic> j) => Station(
         id: j['id'] as String,
@@ -21,6 +47,8 @@ class Station {
         lng: (j['lng'] as num).toDouble(),
         arrive: (j['arrive'] as num?)?.toInt(),
         depart: (j['depart'] as num?)?.toInt(),
+        backArrive: (j['back_arrive'] as num?)?.toInt(),
+        backDepart: (j['back_depart'] as num?)?.toInt(),
       );
 }
 
@@ -56,8 +84,12 @@ class DriverHome {
     this.smsStart = kSmsStartDefault,
     this.smsBroken = kSmsBrokenDefault,
     this.reportMin,
+    this.reportBackMin,
     this.presentAt,
   });
+
+  /// وقت حضور دوام المسا.
+  final int? reportBackMin;
 
   /// متى سجّل السواق حضوره اليوم (حسب السيرفر).
   final DateTime? presentAt;
@@ -81,6 +113,7 @@ class DriverHome {
         'sms_start': smsStart,
         'sms_broken': smsBroken,
         'report_min': reportMin,
+        'report_back_min': reportBackMin,
         'present_at': presentAt?.toUtc().toIso8601String(),
       };
 
@@ -92,6 +125,7 @@ class DriverHome {
         smsStart: j['sms_start'] as String? ?? kSmsStartDefault,
         smsBroken: j['sms_broken'] as String? ?? kSmsBrokenDefault,
         reportMin: (j['report_min'] as num?)?.toInt(),
+        reportBackMin: (j['report_back_min'] as num?)?.toInt(),
         presentAt: DateTime.tryParse(j['present_at'] as String? ?? ''),
       );
 }
@@ -122,7 +156,10 @@ class TripInfo {
     this.positionAt,
     this.gpsOff = false,
     this.left = const {},
+    this.dir = TripDir.go,
   });
+
+  final TripDir dir;
 
   /// رقم المحطة -> وقت ما غادرها الباص.
   final Map<String, DateTime> left;
@@ -139,6 +176,7 @@ class TripInfo {
   final DateTime? positionAt;
 
   Map<String, dynamic> toJson() => {
+        'dir': dir.name,
         'started_at': startedAt.toUtc().toIso8601String(),
         'ended_at': endedAt?.toUtc().toIso8601String(),
         'events': [
@@ -152,6 +190,7 @@ class TripInfo {
       };
 
   factory TripInfo.fromJson(Map<String, dynamic> j) => TripInfo(
+        dir: tripDir(j['dir']),
         startedAt: DateTime.parse(j['started_at'] as String),
         endedAt: j['ended_at'] == null ? null : DateTime.parse(j['ended_at'] as String),
         reached: {
@@ -177,6 +216,7 @@ class RiderSnapshot {
     this.stations,
     this.trip,
     this.typical = const [],
+    this.typicalBack = const [],
     this.brokenAt,
     this.brokenText,
     this.smsOn,
@@ -208,8 +248,12 @@ class RiderSnapshot {
   /// الثواني المعتادة بين كل محطة واللي بعدها من رحلات سابقة (null = ما بنعرف).
   final List<int?> typical;
 
+  /// نفسه لرحلة الرجعة (المحطات بالعكس).
+  final List<int?> typicalBack;
+
   Map<String, dynamic> toJson() => {
         'typical': typical,
+        'typical_back': typicalBack,
         'broken_at': brokenAt?.toUtc().toIso8601String(),
         'broken_text': brokenText,
         'sms_on': smsOn,
@@ -229,6 +273,7 @@ class RiderSnapshot {
         stations: j['stations'] == null ? null : stationsFromJson(j['stations']),
         trip: j['trip'] == null ? null : TripInfo.fromJson((j['trip'] as Map).cast<String, dynamic>()),
         typical: [for (final s in (j['typical'] as List? ?? const [])) (s as num?)?.toInt()],
+        typicalBack: [for (final s in (j['typical_back'] as List? ?? const [])) (s as num?)?.toInt()],
         brokenAt: j['broken_at'] == null ? null : DateTime.parse(j['broken_at'] as String),
         brokenText: j['broken_text'] as String?,
         smsOn: j['sms_on'] as bool?,
@@ -248,7 +293,10 @@ class SyncBatch {
     this.position,
     this.gpsOff = false,
     this.departures = const [],
+    this.dir = TripDir.go,
   });
+
+  final TripDir dir;
 
   final bool gpsOff;
   final List<({String stationId, Duration ago})> departures;
@@ -261,6 +309,7 @@ class SyncBatch {
 
   Map<String, dynamic> toJson() => {
         'trip_id': tripId,
+        'dir': dir.name,
         if (gpsOff) 'gps_off': true,
         'started_ago_ms': startedAgo.inMilliseconds,
         'ended_ago_ms': endedAgo?.inMilliseconds,
@@ -280,7 +329,8 @@ class SyncBatch {
 }
 
 class AdminLine {
-  const AdminLine({required this.id, required this.name, required this.stations, this.reportMin});
+  const AdminLine({required this.id, required this.name, required this.stations, this.reportMin, this.reportBackMin});
+  final int? reportBackMin;
 
   final String id;
   final String name;
@@ -291,7 +341,8 @@ class AdminLine {
       id: j['id'] as String,
       name: j['name'] as String,
       stations: stationsFromJson(j['stations']),
-      reportMin: (j['report_min'] as num?)?.toInt());
+      reportMin: (j['report_min'] as num?)?.toInt(),
+      reportBackMin: (j['report_back_min'] as num?)?.toInt());
 }
 
 class AdminDriver {
@@ -307,7 +358,10 @@ class AdminDriver {
     this.lastStart,
     this.lastStationId,
     this.lastAt,
+    this.lastDir = TripDir.go,
   });
+
+  final TripDir lastDir;
 
   /// حضور اليوم، وآخر رحلة: متى بدأت، وآخر محطة وصلها ومتى.
   final DateTime? presentAt;
@@ -334,6 +388,7 @@ class AdminDriver {
         presentAt: DateTime.tryParse(j['present_at'] as String? ?? ''),
         lastStart: DateTime.tryParse(j['last_start'] as String? ?? ''),
         lastStationId: j['last_station_id'] as String?,
+        lastDir: tripDir(j['last_dir']),
         lastAt: DateTime.tryParse(j['last_at'] as String? ?? ''),
       );
 }
@@ -370,23 +425,41 @@ class NewDriverCodes {
   final String employeeCode;
 }
 
-/// موظف طالب رسالة SMS: رقمه ومحطته.
+/// رقم بتوصله رسائل SMS، بيضيفه المسؤول.
 class SmsSub {
-  const SmsSub({required this.phone, required this.stationId});
+  const SmsSub({required this.phone, this.stationId, this.name = '', this.id, this.driverId});
 
   final String phone;
-  final String stationId;
 
-  Map<String, dynamic> toJson() => {'phone': phone, 'station_id': stationId};
+  /// null إذا المحطة انحذفت.
+  final String? stationId;
+  final String name;
 
-  factory SmsSub.fromJson(Map<String, dynamic> j) =>
-      SmsSub(phone: j['phone'] as String, stationId: j['station_id'] as String);
+  /// للمسؤول بس.
+  final String? id;
+  final String? driverId;
+
+  Map<String, dynamic> toJson() => {'phone': phone, 'station_id': stationId, 'name': name};
+
+  factory SmsSub.fromJson(Map<String, dynamic> j) => SmsSub(
+      phone: j['phone'] as String,
+      stationId: j['station_id'] as String?,
+      name: j['name'] as String? ?? '',
+      id: j['id'] as String?,
+      driverId: j['driver_id'] as String?);
 }
 
 /// رحلة بسجل المسؤول، مع وقت وصول كل محطة.
 class ReportTrip {
   const ReportTrip(
-      {required this.driver, required this.line, required this.startedAt, required this.stops, this.presentAt});
+      {required this.driver,
+      required this.line,
+      required this.startedAt,
+      required this.stops,
+      this.presentAt,
+      this.dir = TripDir.go});
+
+  final TripDir dir;
 
   /// حضور السواق قبل هالرحلة.
   final DateTime? presentAt;
@@ -397,6 +470,7 @@ class ReportTrip {
   final List<({String name, DateTime at, DateTime? leftAt})> stops;
 
   factory ReportTrip.fromJson(Map<String, dynamic> j) => ReportTrip(
+        dir: tripDir(j['dir']),
         driver: j['driver'] as String,
         line: j['line'] as String,
         startedAt: DateTime.parse(j['started_at'] as String),

@@ -96,13 +96,6 @@ class SupabaseBackend implements Backend {
       await _map('rider_snapshot', {'p_token': riderToken, 'p_known_version': knownVersion}));
 
   @override
-  Future<void> riderSmsSet(String riderToken, String phone, String stationId) =>
-      _rpc('rider_sms_set', {'p_token': riderToken, 'p_phone': phone, 'p_station_id': stationId});
-
-  @override
-  Future<void> riderSmsOff(String riderToken) => _rpc('rider_sms_off', {'p_token': riderToken});
-
-  @override
   Future<void> riderPushSet(String riderToken, String pushToken, String stationId) =>
       _rpc('rider_push_set', {'p_token': riderToken, 'p_fcm_token': pushToken, 'p_station_id': stationId});
 
@@ -127,6 +120,14 @@ class SupabaseBackend implements Backend {
   @override
   Future<String> adminResetCode(String token, String driverId) async =>
       (await _map('admin_reset_code', {'p_token': token, 'p_driver_id': driverId}))['login_code'] as String;
+
+  @override
+  Future<void> adminSetStationBackTimes(String token, String stationId, int? arrive, int? depart) => _rpc(
+      'admin_set_station_back_times', {'p_token': token, 'p_station_id': stationId, 'p_arrive': arrive, 'p_depart': depart});
+
+  @override
+  Future<void> adminSetLineReportBack(String token, String lineId, int? report) =>
+      _rpc('admin_set_line_report_back', {'p_token': token, 'p_line_id': lineId, 'p_report': report});
 
   @override
   Future<void> adminSetStationTimes(String token, String stationId, int? arrive, int? depart) => _rpc(
@@ -155,10 +156,6 @@ class SupabaseBackend implements Backend {
       ];
 
   @override
-  Future<void> driverSmsRemove(String token, String phone) =>
-      _rpc('driver_sms_remove', {'p_token': token, 'p_phone': phone});
-
-  @override
   Future<DriverHome> driverHome(String token) async =>
       DriverHome.fromJson(await _map('driver_home', {'p_token': token}));
 
@@ -182,6 +179,20 @@ class SupabaseBackend implements Backend {
     String day(DateTime d) => d.toIso8601String().substring(0, 10);
     return AdminReport.fromJson(await _map('admin_report', {'p_token': token, 'p_from': day(from), 'p_to': day(to)}));
   }
+
+  @override
+  Future<List<SmsSub>> adminSmsList(String token) async => [
+        for (final s in await _rpc('admin_sms_list', {'p_token': token}) as List)
+          SmsSub.fromJson((s as Map).cast<String, dynamic>())
+      ];
+
+  @override
+  Future<void> adminSmsAdd(String token, String driverId, String name, String phone, String stationId) =>
+      _rpc('admin_sms_add',
+          {'p_token': token, 'p_driver_id': driverId, 'p_name': name, 'p_phone': phone, 'p_station_id': stationId});
+
+  @override
+  Future<void> adminSmsRemove(String token, String id) => _rpc('admin_sms_remove', {'p_token': token, 'p_id': id});
 
   @override
   Future<void> adminSetSms(String token, String start, String broken) =>

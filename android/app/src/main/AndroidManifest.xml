@@ -18,6 +18,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
+    <!-- عشان المنبّه والإشعارات ما يوقفهم توفير البطارية. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <uses-feature android:name="android.hardware.telephony" android:required="false"/>
     <application
         android:label="باصك"
@@ -55,7 +57,7 @@
             android:resource="@color/basak_icon"/>
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="bus_updates"/>
+            android:value="bus_sound"/>
         <receiver
             android:name=".ShiftReceiver"
             android:exported="false">

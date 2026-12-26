@@ -14,7 +14,7 @@ import 'models.dart';
 
 /// الدخول المحفوظ على الموبايل، ومتحكم رحلة السواق.
 class AppState extends ChangeNotifier {
-  AppState(this.backend, this.prefs, {this.locationSource, this.deviceGuard}) {
+  AppState(this.backend, this.prefs, {this.locationSource, this.deviceGuard, this.askPermissions = false}) {
     final s = prefs.getString('staff');
     if (s != null) staff = StaffSession.fromJson((jsonDecode(s) as Map).cast());
     final r = prefs.getString('rider');
@@ -29,6 +29,16 @@ class AppState extends ChangeNotifier {
   /// للاختبارات.
   final LocationSource Function(List<Station>)? locationSource;
   final DeviceGuard? deviceGuard;
+
+  /// شاشة الأذونات أول مرة (بس على الموبايل الحقيقي).
+  final bool askPermissions;
+
+  bool needsPermissions(Role? role) => askPermissions && !(prefs.getBool('perms:${role?.name ?? 'rider'}') ?? false);
+
+  Future<void> permissionsDone(Role? role) async {
+    await prefs.setBool('perms:${role?.name ?? 'rider'}', true);
+    notifyListeners();
+  }
   StaffSession? staff;
   RiderLink? rider;
   TripController? trips;
@@ -98,9 +108,14 @@ class AppState extends ChangeNotifier {
     await prefs.remove('rider');
     if (r != null) {
       await prefs.remove('rider_cache:${r.token}');
-      await prefs.remove('sms:${r.token}');
       await prefs.remove('walk:${r.token}');
       await prefs.remove('alert:${r.token}');
+      if (prefs.getString('alarm:${r.token}') != null) {
+        await (deviceGuard ?? AndroidGuard()).setShiftAlarm(const [], const [], 0, kind: 'rider');
+        await prefs.remove('alarm:${r.token}');
+      }
+      await prefs.remove('home:${r.token}');
+      await prefs.remove('home:${r.token}:on');
       await prefs.remove('alert:${r.token}:pending');
       // حتى لو النت قاطع: بنضل نحاول لحد ما السيرفر يوقّف رسائله وإشعاراته.
       await prefs.setStringList(_leftKey, {...?prefs.getStringList(_leftKey), r.token}.toList());
@@ -117,7 +132,6 @@ class AppState extends ChangeNotifier {
       // رجع لنفس السواق (وضع التجربة بيستعمل نفس الرمز).
       if (token != rider?.token) {
         try {
-          await backend.riderSmsOff(token);
           await backend.riderPushOff(token);
         } on NetworkException {
           return;

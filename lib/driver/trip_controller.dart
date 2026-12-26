@@ -10,6 +10,7 @@ import '../config.dart';
 import '../core/geo.dart';
 import '../core/phone.dart';
 import '../core/shift.dart';
+import '../core/direction.dart';
 import '../core/sms_text.dart';
 import '../core/station_detector.dart';
 import '../models.dart';
@@ -46,7 +47,10 @@ class TripEvent {
 }
 
 class LocalTrip {
-  LocalTrip({required this.id, required this.startedAt, required this.stations});
+  LocalTrip({required this.id, required this.startedAt, required this.stations, this.dir = TripDir.go});
+
+  /// صبح أو رجعة. [stations] بترتيب هالاتجاه ومواعيده.
+  final TripDir dir;
 
   final String id;
   final DateTime startedAt;
@@ -64,6 +68,7 @@ class LocalTrip {
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'dir': dir.name,
         'started_at': startedAt.toIso8601String(),
         'ended_at': endedAt?.toIso8601String(),
         'stations': [for (final s in stations) s.toJson()],
@@ -78,7 +83,8 @@ class LocalTrip {
     final t = LocalTrip(
         id: j['id'] as String,
         startedAt: DateTime.parse(j['started_at'] as String),
-        stations: stationsFromJson(j['stations']))
+        stations: stationsFromJson(j['stations']),
+        dir: tripDir(j['dir']))
       ..endedAt = j['ended_at'] == null ? null : DateTime.parse(j['ended_at'] as String)
       ..lastReached = j['last_reached'] as int;
     t.events.addAll([for (final e in j['events'] as List) TripEvent.fromJson((e as Map).cast())]);
@@ -90,6 +96,9 @@ class LocalTrip {
     return t;
   }
 }
+
+/// لمين بتنبعت الرسائل: الكل، أو اللي اختارهم السواق، أو كل محطة للي بعدها.
+enum SmsMode { all, picked, stations }
 
 /// رحلة السواق: بيسجل المحطات على الموبايل أولاً، وبيبعت لما يقدر.
 class TripController extends ChangeNotifier {
@@ -190,7 +199,39 @@ class TripController extends ChangeNotifier {
 
   bool get smsOn => prefs.getBool('sms_on:$owner') ?? false;
 
-  /// المشتركين المحفوظين، عشان الرسائل تنبعت حتى بدون نت.
+  SmsMode get smsMode => SmsMode.values.asNameMap()[prefs.getString('sms_mode:$owner')] ?? SmsMode.all;
+
+  Future<void> setSmsMode(SmsMode mode) async {
+    await prefs.setString('sms_mode:$owner', mode.name);
+    _notify();
+  }
+
+  /// الأرقام اللي علّم عليها السواق، لوضع «لناس بتختارهم».
+  Set<String> get smsPicked => {...?prefs.getStringList('sms_pick:$owner')};
+
+  Future<void> setSmsPicked(String phone, bool on) async {
+    final picked = smsPicked;
+    on ? picked.add(phone) : picked.remove(phone);
+    await prefs.setStringList('sms_pick:$owner', picked.toList());
+    _notify();
+  }
+
+  /// كل اللي ممكن توصلهم رسالة، حسب اختيار السواق.
+  List<SmsSub> get smsTargets {
+    if (smsMode != SmsMode.picked) return smsSubs;
+    final picked = smsPicked;
+    return [for (final s in smsSubs) if (picked.contains(s.phone)) s];
+  }
+
+  /// مين بتوصله رسالة أول ما تبدأ الرحلة.
+  List<SmsSub> _startTargets(List<Station> stations) {
+    if (smsMode != SmsMode.stations) return smsTargets;
+    // «محطة محطة»: هلأ بس اللي ما في محطة قبلهم (أول الخط، أو محطتهم انحذفت).
+    final later = {for (final s in stations.skip(1)) s.id};
+    return [for (final s in smsSubs) if (!later.contains(s.stationId)) s];
+  }
+
+  /// الأرقام المحفوظة، عشان الرسائل تنبعت حتى بدون نت.
   List<SmsSub> get smsSubs => [
         for (final s in jsonDecode(prefs.getString(_smsListKey) ?? '[]') as List)
           SmsSub.fromJson((s as Map).cast<String, dynamic>())
@@ -258,13 +299,29 @@ class TripController extends ChangeNotifier {
   /// آخر جولة رسائل انطلاق، إذا لسا قريبة: إعادة بدء الرحلة ما بتبعت مرة تانية.
   String? get _recentRound {
     final saved = prefs.getString(_roundKey)?.split('|');
-    if (saved == null || saved.length != 2) return null;
+    // الرجعة جولة غير الصبح.
+    if (saved == null || saved.length != 3 || saved[2] != nextDir.name) return null;
     final at = DateTime.tryParse(saved[1]);
     return at != null && _now().difference(at) < kSmsRepeatGuard ? saved[0] : null;
   }
 
   /// كبسة «ابدأ» رح تبعت رسائل لهالعدد من الموظفين.
-  int get startSmsCount => smsOn && _recentRound == null ? smsSubs.length : 0;
+  int get startSmsCount => smsOn && _recentRound == null ? _startTargets(route).length : 0;
+
+  // ---------- صبح ولا رجعة ----------
+
+  TripDir? _pickedDir;
+
+  /// الرحلة الجاية: اللي اختارها السواق، وإلا حسب الساعة.
+  TripDir get nextDir => _pickedDir ?? dirOfTime(home?.stations ?? const [], _now());
+
+  void pickDir(TripDir dir) {
+    _pickedDir = dir;
+    _notify();
+  }
+
+  /// محطات الرحلة الجاية بترتيبها ومواعيدها.
+  List<Station> get route => routeFor(home?.stations ?? const [], nextDir);
 
   Future<void> refreshSms() async {
     try {
@@ -318,7 +375,7 @@ class TripController extends ChangeNotifier {
         .timeout(const Duration(seconds: 4), onTimeout: () => const []);
     if (smsOn) {
       sms.newTrip('broken:${at.toIso8601String()}');
-      sms.send(smsSubs, home?.smsBroken ?? kSmsBrokenDefault, life: const Duration(hours: 3));
+      sms.send(smsTargets, home?.smsBroken ?? kSmsBrokenDefault, life: const Duration(hours: 3));
     }
     await _sendBreakdown();
     _notify();
@@ -388,11 +445,6 @@ class TripController extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> removeSmsSub(String phone) async {
-    await backend.driverSmsRemove(token, phone);
-    await refreshSms();
-  }
-
   int get interval => prefs.getInt('send_interval') ?? kSendIntervals.first;
 
   set interval(int seconds) {
@@ -411,12 +463,18 @@ class TripController extends ChangeNotifier {
   String get _presentKey => 'present_at:$owner';
   String get _presentPendingKey => 'present_pending:$owner';
 
-  /// متى سجّل السواق حضوره اليوم، أو null.
+  /// متى سجّل السواق حضوره لدوام الرحلة الجاية اليوم، أو null.
   DateTime? get presentAt {
     final now = _now();
     for (final at in [DateTime.tryParse(prefs.getString(_presentKey) ?? ''), home?.presentAt]) {
       final t = at?.toLocal();
-      if (t != null && t.year == now.year && t.month == now.month && t.day == now.day) return t;
+      if (t != null &&
+          t.year == now.year &&
+          t.month == now.month &&
+          t.day == now.day &&
+          dirOfTime(home?.stations ?? const [], t) == nextDir) {
+        return t;
+      }
     }
     return null;
   }
@@ -458,9 +516,10 @@ class TripController extends ChangeNotifier {
   ShiftPlan get shift {
     final s = prefs.getString(_shiftKey);
     final plan = s == null ? const ShiftPlan() : ShiftPlan.fromJson((jsonDecode(s) as Map).cast());
-    // وقت الحضور اللي حطه المسؤول بيمشي على المنبّه.
+    // أوقات الحضور اللي حطها المسؤول بتمشي على المنبّه.
     final report = home?.reportMin;
-    return report == null ? plan : plan.copyWith(morning: report);
+    final back = home?.reportBackMin;
+    return plan.copyWith(morning: report, evening: back == null ? null : () => back);
   }
 
   /// بيرجّع false إذا الإشعارات مرفوضة (المنبّه ما رح يبين).
@@ -548,7 +607,7 @@ class TripController extends ChangeNotifier {
     final still = _moved?.at ?? t.startedAt;
     final String reason;
     if (atWork != null && now.difference(atWork) >= kEndAtWork) {
-      reason = 'وصلت مقر العمل';
+      reason = t.dir == TripDir.go ? 'وصلت مقر العمل' : 'وصلت آخر محطة';
     } else if (now.difference(still) >= kTripIdle) {
       reason = 'الباص ما تحرك من ${kTripIdle.inMinutes} دقيقة';
     } else if (now.difference(t.startedAt) >= kTripMax) {
@@ -563,9 +622,9 @@ class TripController extends ChangeNotifier {
 
   Future<void> refreshHome() async {
     try {
-      final before = home?.reportMin;
+      final before = (home?.reportMin, home?.reportBackMin);
       home = await backend.driverHome(token);
-      if (home!.reportMin != before && shift.on) unawaited(_applyShift());
+      if ((home!.reportMin, home!.reportBackMin) != before && shift.on) unawaited(_applyShift());
       await prefs.setString(_homeKey, jsonEncode(home!.toJson()));
       online = true;
     } on NetworkException {
@@ -598,10 +657,12 @@ class TripController extends ChangeNotifier {
         error = gpsOff ? 'شغّل الـGPS عشان تبدأ الرحلة' : 'شغّل بيانات الموبايل عشان تبدأ الرحلة';
         return;
       }
-      final source = sourceFor(h.stations);
+      final dir = nextDir;
+      final stations = routeFor(h.stations, dir);
+      final source = sourceFor(stations);
       error = await _prepare(source);
       if (error != null) return;
-      trip = LocalTrip(id: const Uuid().v4(), startedAt: _now(), stations: List.of(h.stations));
+      trip = LocalTrip(id: const Uuid().v4(), startedAt: _now(), stations: List.of(stations), dir: dir);
       await _save();
       // طالما بدأت رحلة، معناه الباص ماشي.
       if (brokenAt != null) unawaited(fixBreakdown(tell: false));
@@ -609,9 +670,9 @@ class TripController extends ChangeNotifier {
       sms.newTrip(round);
       if (smsOn) {
         if (_recentRound == null && smsSubs.isNotEmpty) {
-          await prefs.setString(_roundKey, '$round|${_now().toIso8601String()}');
+          await prefs.setString(_roundKey, '$round|${_now().toIso8601String()}|${trip!.dir.name}');
         }
-        sms.send(smsSubs, smsStartText(h.smsStart, trip!.startedAt));
+        sms.send(_startTargets(trip!.stations), smsStartText(h.smsStart, trip!.startedAt));
         unawaited(_sendSmsState());
       }
       _moved = null;
@@ -714,6 +775,7 @@ class TripController extends ChangeNotifier {
           event.leftAt == null &&
           distanceMeters(s.lat, s.lng, fix.lat, fix.lng) > kStationRadiusMeters + 40) {
         event.leftAt = fix.at;
+        _textNextStation(t, t.lastReached);
       }
     }
     final i = detectStation(
@@ -730,11 +792,20 @@ class TripController extends ChangeNotifier {
     if (i != null || due) await flush();
   }
 
+  /// «محطة محطة»: الباص طلع من [from]، فبنخبر موظفين المحطة اللي بعدها.
+  void _textNextStation(LocalTrip t, int from) {
+    if (!smsOn || smsMode != SmsMode.stations || from + 1 >= t.stations.length) return;
+    final next = t.stations[from + 1].id;
+    final subs = [for (final s in smsSubs) if (s.stationId == next) s];
+    if (subs.isNotEmpty) sms.send(subs, smsNextText(t.stations[from].name));
+  }
+
   Future<void> end() async {
     final t = trip;
     if (t == null) return;
     t.endedAt = _now();
     trip = null;
+    _pickedDir = null;
     queue.add(t);
     mocked = false;
     sms.clear();
@@ -757,6 +828,7 @@ class TripController extends ChangeNotifier {
     final fix = t.lastFix;
     return SyncBatch(
       tripId: t.id,
+      dir: t.dir,
       gpsOff: identical(t, trip) && gpsOff,
       startedAgo: now.difference(t.startedAt),
       endedAgo: t.endedAt == null ? null : now.difference(t.endedAt!),

@@ -98,6 +98,7 @@ Deno.serve(async (req) => {
     return reply({ error: "firebase_account" }, 500);
   }
   let sent = 0;
+  const failed: number[] = [];
   await Promise.all(messages.flatMap((m) =>
     m.tokens.map(async (to) => {
       const res = await fetch(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
@@ -108,13 +109,18 @@ Deno.serve(async (req) => {
             token: to,
             notification: { title: m.title, body: m.body },
             // إشعار قديم أكتر من 10 دقايق ما إله لزوم.
-            android: { priority: "HIGH", ttl: "600s", notification: { channel_id: "bus_updates", sound: "default" } },
+            android: { priority: "HIGH", ttl: "600s", notification: { channel_id: "bus_sound", sound: "bus_horn" } },
           },
         }),
       });
       if (res.ok) sent++;
-      else if (res.status === 404) await db.rpc("push_forget", { p_fcm_token: to });
+      else {
+        failed.push(res.status);
+        if (res.status === 404) await db.rpc("push_forget", { p_fcm_token: to });
+      }
     })
   ));
+  // للتشخيص بسجل Supabase: أعداد وأرقام حالة بس، بدون رموز أو أسماء.
+  console.log(JSON.stringify({ sent, failed }));
   return reply({ sent });
 });

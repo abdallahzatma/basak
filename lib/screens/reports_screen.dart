@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 import '../app_state.dart';
 import '../backend/backend.dart';
 import '../core/arabic.dart';
+import '../core/direction.dart';
 import '../core/report.dart';
 import '../models.dart';
 import '../theme.dart';
@@ -150,7 +151,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       collapsedIconColor: C.ink,
       tilePadding: const EdgeInsets.symmetric(horizontal: 14),
       childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-      title: Text('${t.driver}، ${t.line}', style: ts(15, weight: FontWeight.w800, color: C.ink)),
+      title: Text('${t.driver}، ${t.line}${t.dir == TripDir.back ? '، رجعة' : ''}', style: ts(15, weight: FontWeight.w800, color: C.ink)),
       subtitle: Text(
           [
             if (t.presentAt != null) 'حضر ${time(t.presentAt)}',
@@ -246,7 +247,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         _box(Padding(
           padding: const EdgeInsets.all(14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('${l.line}، ${l.driver}', style: ts(16, weight: FontWeight.w800, color: C.ink)),
+            Text('${l.line}، ${l.driver}${l.dir == TripDir.back ? '، رجعة' : ''}', style: ts(16, weight: FontWeight.w800, color: C.ink)),
             Text('رحلات: ${l.trips}${l.average == null ? '' : '، معدل المدة ${minutesText(l.average!)}'}',
                 style: ts(13, color: C.muted)),
             const SizedBox(height: 6),

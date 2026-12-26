@@ -6,6 +6,7 @@ import 'package:basak/core/eta.dart';
 import 'package:basak/core/phone.dart';
 import 'package:basak/core/report.dart';
 import 'package:basak/core/shift.dart';
+import 'package:basak/core/direction.dart';
 import 'package:basak/core/smart.dart';
 import 'package:basak/core/sms_text.dart';
 import 'package:basak/driver/device_guard.dart';
@@ -44,6 +45,10 @@ class FakeGuard extends AlwaysOnGuard {
   Future<LocationIssue?> locationIssue() async => gps ? issue : LocationIssue.off;
   @override
   Future<void> alert(String title, String text) async => alerts.add(title);
+  final alarms = <(String, List<int>)>[];
+  @override
+  Future<void> setShiftAlarm(List<int> times, List<int> days, int lead, {String kind = 'driver'}) async =>
+      alarms.add((kind, times));
 }
 
 const stations = [
@@ -159,7 +164,7 @@ void main() {
       expect(home.smsStart, kSmsStartDefault);
       expect(home.smsBroken, 'الباص معطل اليوم');
       final link = await backend.riderJoin(home.employeeCode);
-      await backend.riderSmsSet(link.token, '0599000001', home.stations[1].id);
+      await backend.adminSmsAdd('admin', 'd1', '', '0599000001', home.stations[1].id);
       final guard = FakeGuard();
       TripController make() => TripController(
           backend: backend,
@@ -228,13 +233,13 @@ void main() {
       final backend = DemoBackend(prefs);
       final home = await backend.driverHome('driver:d1');
       final s = home.stations;
-      final a = await backend.riderJoin(home.employeeCode);
-      await backend.riderSmsSet(a.token, '0599000001', s[1].id);
-      await backend.riderSmsSet('rider2:d1', '0599000002', s[3].id);
-      // نفس الرقم من تسجيل جديد ما بتكرر.
-      await backend.riderSmsSet('rider3:d1', '0599000002', s[3].id);
+      await backend.riderJoin(home.employeeCode);
+      await backend.adminSmsAdd('admin', 'd1', '', '0599000001', s[1].id);
+      await backend.adminSmsAdd('admin', 'd1', '', '0599000002', s[3].id);
+      // نفس الرقم ما بينضاف مرتين.
+      await expectLater(backend.adminSmsAdd('admin', 'd1', '', '0599000002', s[3].id), throwsA(isA<BackendException>()));
       expect((await backend.driverSmsList('driver:d1')).length, 2);
-      expect(() => backend.riderSmsSet(a.token, 'abc', s[1].id), throwsA(isA<BackendException>()));
+      await expectLater(backend.adminSmsAdd('admin', 'd1', '', 'abc', s[1].id), throwsA(isA<BackendException>()));
 
       var now = DateTime(2026, 12, 27, 7);
       final guard = FakeGuard();
@@ -461,8 +466,8 @@ void main() {
     test('restarting a trip does not text employees again; a fixed bus texts those told it broke', () async {
       final (backend, prefs) = await setUp();
       final home = await backend.driverHome('driver:d1');
-      final link = await backend.riderJoin(home.employeeCode);
-      await backend.riderSmsSet(link.token, '0599000001', home.stations[1].id);
+      await backend.riderJoin(home.employeeCode);
+      await backend.adminSmsAdd('admin', 'd1', '', '0599000001', home.stations[1].id);
       var now = DateTime(2026, 12, 27, 7, 5);
       final guard = FakeGuard();
       final c = TripController(
@@ -492,14 +497,10 @@ void main() {
       c.dispose();
     });
 
-    test('a failed text is retried until it goes, and the rider learns of removal and SMS off', () async {
+    test('a failed text is retried until it goes', () async {
       final (backend, prefs) = await setUp();
       final home = await backend.driverHome('driver:d1');
-      final link = await backend.riderJoin(home.employeeCode);
-      final rider = RiderController(backend: backend, prefs: prefs, link: link);
-      await rider.refresh();
-      rider.myStation = home.stations[1].id;
-      expect(await rider.setSms('0599000001'), isNull);
+      await backend.adminSmsAdd('admin', 'd1', '', '0599000001', home.stations[1].id);
       final guard = FakeGuard()..smsWorks = false;
       final c = TripController(
           backend: backend,
@@ -518,16 +519,10 @@ void main() {
       guard.smsWorks = true;
       await Future<void>.delayed(const Duration(milliseconds: 80));
       expect(guard.sent.length, 1);
-      await c.setSmsOn(false);
-      await rider.refresh();
-      expect(rider.smsOffAtDriver, isTrue);
-      await c.removeSmsSub('0599000001');
-      await Future<void>.delayed(const Duration(milliseconds: 5));
-      await rider.refresh();
-      expect(rider.smsPhone, isNull);
-      expect(rider.smsRemoved, isTrue);
+      await backend.adminSmsRemove('admin', (await backend.adminSmsList('admin')).single.id!);
+      await c.refreshSms();
+      expect(c.smsSubs, isEmpty);
       c.dispose();
-      rider.dispose();
     });
 
     test('station times and driver report time reach the driver and the alarm', () async {
@@ -554,6 +549,158 @@ void main() {
     expect(ago(const Duration(seconds: 20)), 'قبل 20 ثانية');
     expect(ago(const Duration(minutes: 6)), 'قبل 6 دقايق');
     expect(westernDigits('٤٨٢٧'), '4827');
+  });
+
+  group('morning, evening, who gets the text, home on the map', () {
+    Future<(DemoBackend, SharedPreferences)> demo() async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      return (DemoBackend(prefs), prefs);
+    }
+
+    test('the evening trip runs the stations backwards with its own times', () async {
+      final (backend, prefs) = await demo();
+      final s = (await backend.driverHome('driver:d1')).stations;
+      await backend.adminSetStationTimes('admin', s.first.id, 400, 400);
+      await backend.adminSetStationBackTimes('admin', s.last.id, null, 900);
+      await backend.adminSetStationBackTimes('admin', s.first.id, 940, null);
+      final home = await backend.driverHome('driver:d1');
+      expect(dirAt(home.stations, 6 * 60), TripDir.go);
+      expect(dirAt(home.stations, 14 * 60), TripDir.back);
+      final back = routeFor(home.stations, TripDir.back);
+      expect(back.first.id, s.last.id);
+      expect(back.first.depart, 900);
+      expect(back.last.arrive, 940);
+
+      var now = DateTime(2026, 12, 27, 15);
+      final guard = FakeGuard();
+      final c = TripController(
+          backend: backend,
+          prefs: prefs,
+          token: 'driver:d1',
+          sourceFor: (_) => NoLocation(),
+          guard: () => guard,
+          now: () => now);
+      await c.load();
+      expect(c.nextDir, TripDir.back);
+      await c.start();
+      expect(c.trip!.stations.first.id, s.last.id);
+      await c.onFix(Fix(s.last.lat, s.last.lng, 5, now));
+      expect(c.trip!.lastReached, 0);
+      await c.flush();
+      final overview = await backend.adminOverview('admin');
+      expect(overview.drivers.first.lastDir, TripDir.back);
+      final link = await backend.riderJoin(home.employeeCode);
+      final rider = RiderController(backend: backend, prefs: prefs, link: link);
+      await rider.refresh();
+      expect(rider.dir, TripDir.back);
+      expect(rider.stations.first.id, s.last.id);
+      await c.end();
+      c.dispose();
+      rider.dispose();
+    });
+
+    test('evening duty needs its own attendance', () async {
+      final (backend, prefs) = await demo();
+      var now = DateTime(2026, 12, 27, 6);
+      final c = TripController(
+          backend: backend, prefs: prefs, token: 'driver:d1', sourceFor: (_) => NoLocation(), now: () => now);
+      await c.load();
+      await c.markPresent();
+      expect(c.presentAt, isNotNull);
+      now = DateTime(2026, 12, 27, 15);
+      expect(c.presentAt, isNull);
+      c.dispose();
+    });
+
+    test('station by station: each employee gets one text when the bus leaves the station before theirs', () async {
+      final (backend, prefs) = await demo();
+      final s = (await backend.driverHome('driver:d1')).stations;
+      await backend.adminSmsAdd('admin', 'd1', 'أول', '0599000001', s[0].id);
+      await backend.adminSmsAdd('admin', 'd1', 'تاني', '0599000002', s[1].id);
+      await backend.adminSmsAdd('admin', 'd1', 'رابع', '0599000004', s[3].id);
+      var now = DateTime(2026, 12, 27, 7);
+      final guard = FakeGuard();
+      final c = TripController(
+          backend: backend,
+          prefs: prefs,
+          token: 'driver:d1',
+          sourceFor: (_) => NoLocation(),
+          guard: () => guard,
+          now: () => now,
+          smsGap: Duration.zero);
+      Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 20));
+      Future<void> at(double lat, double lng) async {
+        now = now.add(const Duration(minutes: 2));
+        await c.onFix(Fix(lat, lng, 5, now));
+        await settle();
+      }
+
+      await c.load();
+      await c.setSmsOn(true);
+      await c.setSmsMode(SmsMode.stations);
+      expect(c.startSmsCount, 1);
+      await c.start();
+      await settle();
+      expect(guard.sent.map((m) => m.$1), ['0599000001']);
+      await at(s[0].lat, s[0].lng);
+      expect(guard.sent.length, 1);
+      await at((s[0].lat + s[1].lat) / 2, (s[0].lng + s[1].lng) / 2);
+      expect(guard.sent.last, ('0599000002', smsNextText(s[0].name)));
+      await at(s[1].lat, s[1].lng);
+      await at(s[2].lat, s[2].lng);
+      await at((s[2].lat + s[3].lat) / 2, (s[2].lng + s[3].lng) / 2);
+      expect(guard.sent.map((m) => m.$1), ['0599000001', '0599000002', '0599000004']);
+      expect(smsSegments(smsNextText('محطة ' * 20)), 1);
+      await c.end();
+      c.dispose();
+    });
+
+    test('picked mode texts only the chosen numbers', () async {
+      final (backend, prefs) = await demo();
+      final s = (await backend.driverHome('driver:d1')).stations;
+      await backend.adminSmsAdd('admin', 'd1', '', '0599000001', s[1].id);
+      await backend.adminSmsAdd('admin', 'd1', '', '0599000002', s[2].id);
+      final guard = FakeGuard();
+      final c = TripController(
+          backend: backend,
+          prefs: prefs,
+          token: 'driver:d1',
+          sourceFor: (_) => NoLocation(),
+          guard: () => guard,
+          smsGap: Duration.zero);
+      await c.load();
+      await c.setSmsOn(true);
+      await c.setSmsMode(SmsMode.picked);
+      await c.setSmsPicked('0599000002', true);
+      expect(c.startSmsCount, 1);
+      await c.start();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(guard.sent.map((m) => m.$1), ['0599000002']);
+      await c.end();
+      c.dispose();
+    });
+
+    test('walking time from a home pinned on the map', () async {
+      final (backend, prefs) = await demo();
+      final link = await backend.riderJoin('482715');
+      final c = RiderController(backend: backend, prefs: prefs, link: link);
+      await c.refresh();
+      final s = c.stations[2];
+      c.myStation = s.id;
+      expect(walkMinutesFor(0), 1);
+      expect(walkMinutesFor(575), 10);
+      // حوالي 556 متر شمال المحطة.
+      await c.setHome(s.lat + 0.005, s.lng);
+      expect(c.walkFromHome, isTrue);
+      expect(c.walk, 10);
+      c.myStation = c.stations[1].id;
+      expect(c.walk, isNot(10));
+      await c.typeWalk(4);
+      c.myStation = s.id;
+      expect(c.walk, 4);
+      c.dispose();
+    });
   });
 
   group('new design', () {
@@ -614,6 +761,31 @@ void main() {
       await c.refresh();
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(backend.alerts[link.token], ('leave', 10));
+      c.dispose();
+    });
+
+    test('the employee alarm follows the station schedule', () async {
+      final (backend, prefs) = await demo();
+      final link = await backend.riderJoin('482715');
+      final guard = FakeGuard();
+      final c = RiderController(backend: backend, prefs: prefs, link: link, guard: guard);
+      await c.refresh();
+      // ما شغّله: التطبيق ما بيلمس المنبّه.
+      expect(guard.alarms, isEmpty);
+      final line = (await backend.adminOverview('admin')).lines.first;
+      await backend.adminSetStationTimes('admin', line.stations[2].id, 7 * 60 + 10, 7 * 60 + 12);
+      await c.refresh();
+      c.myStation = line.stations[2].id;
+      expect(await c.setBusAlarm(c.busAlarm.copyWith(on: true, lead: 15)), isTrue);
+      expect(guard.alarms.last.$1, 'rider');
+      expect(guard.alarms.last.$2.first, 7 * 60 + 10);
+      // المسؤول غيّر الموعد: المنبّه بيلحقه.
+      await backend.adminSetStationTimes('admin', line.stations[2].id, 7 * 60 + 20, 7 * 60 + 22);
+      await c.refresh();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(guard.alarms.last.$2.first, 7 * 60 + 20);
+      await c.setBusAlarm(c.busAlarm.copyWith(on: false));
+      expect(guard.alarms.last.$2, isEmpty);
       c.dispose();
     });
 

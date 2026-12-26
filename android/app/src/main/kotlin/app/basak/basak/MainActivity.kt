@@ -1,7 +1,9 @@
 package app.basak.basak
 
 import android.content.Context
+import android.app.Activity
 import android.content.Intent
+import android.media.RingtoneManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -14,6 +16,49 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    // The Dart call waiting for a tone picker to close.
+    private var tonePick: MethodChannel.Result? = null
+
+    private companion object {
+        const val PICK_RINGTONE = 5101
+        const val PICK_FILE = 5102
+    }
+
+    private fun startPick(result: MethodChannel.Result, intent: Intent, request: Int) {
+        tonePick?.success(null)
+        tonePick = result
+        startActivityForResult(intent, request)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != PICK_RINGTONE && requestCode != PICK_FILE) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        val result = tonePick ?: return
+        tonePick = null
+        if (resultCode != Activity.RESULT_OK || data == null) return result.success(null)
+        val context = applicationContext
+        if (requestCode == PICK_RINGTONE) {
+            @Suppress("DEPRECATION")
+            val uri = data.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+                ?: return result.success(null)
+            val name = Tone.title(context, uri)
+            Tone.choose(context, uri.toString(), name)
+            return result.success(name)
+        }
+        val source = data.data ?: return result.success(null)
+        // Copying can take a moment, so not on the main thread.
+        Thread {
+            val name = try {
+                Tone.saveFile(context, source)
+            } catch (e: Exception) {
+                null
+            }
+            runOnUiThread { result.success(name ?: "") }
+        }.start()
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val context = applicationContext
@@ -34,12 +79,49 @@ class MainActivity : FlutterActivity() {
                         Alerts.notice(context, call.argument<String>("title") ?: "", call.argument<String>("text") ?: "")
                         result.success(null)
                     }
+                    "testSound" -> {
+                        Alerts.test(context, call.argument<Boolean>("driver") == true)
+                        result.success(null)
+                    }
+                    "soundState" -> result.success(Alerts.soundState(context, call.argument<Boolean>("driver") == true))
+                    "soundSettings" -> {
+                        startActivity(Alerts.settingsIntent(context, call.argument<Boolean>("driver") == true))
+                        result.success(null)
+                    }
+                    "maker" -> result.success(Build.MANUFACTURER)
+                    "toneInfo" -> result.success(Tone.info(context))
+                    "setTone" -> {
+                        Tone.choose(context, call.argument<String>("id") ?: "phone")
+                        result.success(null)
+                    }
+                    "pickRingtone" -> startPick(
+                        result,
+                        Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
+                            .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                            .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false),
+                        PICK_RINGTONE,
+                    )
+                    // Null when cancelled, "" when the file could not be used.
+                    "pickToneFile" -> startPick(
+                        result,
+                        Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*"),
+                        PICK_FILE,
+                    )
+                    "previewAlarm" -> {
+                        ShiftAlarm.preview(context)
+                        result.success(null)
+                    }
+                    "testAlarm" -> {
+                        ShiftAlarm.testSoon(context)
+                        result.success(null)
+                    }
                     "shiftAlarm" -> {
                         ShiftAlarm.save(
                             context,
                             call.argument<List<Int>>("times") ?: emptyList(),
                             call.argument<List<Int>>("days") ?: emptyList(),
                             call.argument<Int>("lead") ?: 30,
+                            call.argument<String>("kind") ?: "driver",
                         )
                         result.success(null)
                     }

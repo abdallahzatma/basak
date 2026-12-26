@@ -8,7 +8,10 @@ import 'backend/backend.dart';
 import 'config.dart';
 import 'core/arabic.dart';
 import 'core/geo.dart';
+import 'core/direction.dart';
+import 'core/shift.dart';
 import 'core/smart.dart';
+import 'driver/device_guard.dart';
 import 'models.dart';
 import 'push.dart';
 
@@ -75,8 +78,14 @@ BusView describeBus(List<Station> stations, TripInfo trip) {
 /// شاشة الموظف: بيسأل كل 15 ثانية والشاشة مفتوحة، وبيحفظ آخر معلومة.
 class RiderController extends ChangeNotifier {
   RiderController(
-      {required this.backend, required this.prefs, required this.link, DateTime Function()? now, this.pushToken})
-      : _now = now ?? DateTime.now {
+      {required this.backend,
+      required this.prefs,
+      required this.link,
+      DateTime Function()? now,
+      this.pushToken,
+      DeviceGuard? guard})
+      : _now = now ?? DateTime.now,
+        guard = guard ?? AlwaysOnGuard() {
     final cached = prefs.getString(_cacheKey);
     if (cached != null) {
       final j = (jsonDecode(cached) as Map).cast<String, dynamic>();
@@ -87,6 +96,9 @@ class RiderController extends ChangeNotifier {
   final Backend backend;
   final SharedPreferences prefs;
   final RiderLink link;
+
+  /// منبّه الموبايل وإذن الإشعارات.
+  final DeviceGuard guard;
   final DateTime Function() _now;
 
   /// للإشعارات المجانية. null يعني مطفية.
@@ -118,8 +130,28 @@ class RiderController extends ChangeNotifier {
 
   String get _cacheKey => 'rider_cache:${link.token}';
 
-  List<Station> stations = const [];
+  /// بترتيب الخط (رحلة الصبح).
+  List<Station> _all = const [];
   int? _version;
+
+  /// بترتيب الرحلة الحالية أو الجاية، ومواعيدها.
+  List<Station> get stations => routeFor(_all, dir);
+
+  /// صبح أو رجعة: حسب الرحلة الشغالة، وإلا حسب الساعة.
+  TripDir get dir {
+    final s = snapshot;
+    if (s == null) return TripDir.go;
+    final t = s.trip;
+    if (t != null) {
+      final since = _now().difference(_fetchedAt!);
+      final ended = t.endedAt;
+      final current = ended == null
+          ? s.serverNow.difference(t.positionAt ?? t.startedAt) + since <= const Duration(hours: 6)
+          : s.serverNow.difference(ended) + since <= const Duration(minutes: 30);
+      if (current) return t.dir;
+    }
+    return dirOfTime(_all, serverTime!.toLocal());
+  }
   RiderSnapshot? snapshot;
   DateTime? _fetchedAt;
   bool offline = false;
@@ -131,7 +163,7 @@ class RiderController extends ChangeNotifier {
   bool _disposed = false;
 
   void _apply(RiderSnapshot s, DateTime fetchedAt) {
-    if (s.stations != null) stations = s.stations!;
+    if (s.stations != null) _all = s.stations!;
     _version = s.version;
     snapshot = s;
     _fetchedAt = fetchedAt;
@@ -139,7 +171,7 @@ class RiderController extends ChangeNotifier {
 
   TripInfo? get trip => snapshot?.trip;
 
-  List<int?> get typical => snapshot?.typical ?? const [];
+  List<int?> get typical => (dir == TripDir.back ? snapshot?.typicalBack : snapshot?.typical) ?? const [];
 
   String get _stationKey => 'my_station:${link.token}';
 
@@ -151,9 +183,9 @@ class RiderController extends ChangeNotifier {
       prefs.remove(_stationKey);
     } else {
       prefs.setString(_stationKey, id);
-      // المشترك بالرسائل: بنبلغ السواق بالمحطة الجديدة.
-      final phone = smsPhone;
-      if (phone != null) unawaited(setSms(phone, station: id));
+      // البيت على الخريطة: المشي بيتحسب للمحطة الجديدة.
+      _walkFromHome();
+      unawaited(applyBusAlarm(force: false));
       unawaited(_registerPush());
     }
     _notify();
@@ -169,6 +201,90 @@ class RiderController extends ChangeNotifier {
     prefs.setInt(_walkKey, minutes);
     if (alert == RiderAlert.leave) unawaited(_saveAlert());
     _notify();
+  }
+
+  // ---------- منبّه الباص ----------
+
+  String get _alarmKey => 'alarm:${link.token}';
+
+  /// موعد الباص على محطتي الصبح، حسب الجدول.
+  int? get alarmGoTime {
+    final s = _all.where((x) => x.id == myStation).firstOrNull;
+    return s?.arrive ?? s?.depart;
+  }
+
+  /// متى بيطلع باص الرجعة من الشغل، حسب الجدول.
+  int? get alarmBackTime => _all.isEmpty ? null : _all.last.backDepart ?? _all.last.backArrive;
+
+  /// مواعيد الجدول بتغلب المكتوبة.
+  ShiftPlan get busAlarm {
+    final s = prefs.getString(_alarmKey);
+    final plan = s == null ? const ShiftPlan() : ShiftPlan.fromJson((jsonDecode(s) as Map).cast());
+    final back = alarmBackTime;
+    return plan.copyWith(morning: alarmGoTime, evening: back == null ? null : () => back);
+  }
+
+  /// false إذا الإشعارات مرفوضة.
+  Future<bool> setBusAlarm(ShiftPlan plan) async {
+    if (plan.on && !busAlarm.on && !await guard.askNotifications()) return false;
+    await prefs.setString(_alarmKey, jsonEncode(plan.toJson()));
+    await applyBusAlarm();
+    _notify();
+    return true;
+  }
+
+  String? _alarmApplied;
+
+  /// بيثبّت المنبّه بالموبايل، وبيعيده إذا تغيرت المواعيد.
+  Future<void> applyBusAlarm({bool force = true}) async {
+    // ما شغّله هون: ما بنلمس منبّه مش إلنا.
+    if (prefs.getString(_alarmKey) == null) return;
+    final p = busAlarm;
+    final mark = '${p.on}|${p.times}|${p.days}|${p.lead}';
+    if (!force && mark == _alarmApplied) return;
+    _alarmApplied = mark;
+    await guard.setShiftAlarm(p.on ? p.times : const [], p.days, p.lead, kind: 'rider');
+  }
+
+  // ---------- البيت على الخريطة ----------
+  // مكان البيت بضل على موبايل الموظف. السيرفر بياخد دقايق المشي بس.
+
+  String get _homeKey => 'home:${link.token}';
+
+  ({double lat, double lng})? get home {
+    final p = prefs.getStringList(_homeKey);
+    if (p == null || p.length != 2) return null;
+    final lat = double.tryParse(p[0]), lng = double.tryParse(p[1]);
+    return lat == null || lng == null ? null : (lat: lat, lng: lng);
+  }
+
+  /// دقايق المشي محسوبة من البيت، مش مكتوبة.
+  bool get walkFromHome => home != null && (prefs.getBool('$_homeKey:on') ?? false);
+
+  /// من البيت لمحطتي، خط مستقيم بالمتر.
+  double? get homeMeters {
+    final h = home;
+    final s = _all.where((x) => x.id == myStation).firstOrNull;
+    return h == null || s == null ? null : distanceMeters(h.lat, h.lng, s.lat, s.lng);
+  }
+
+  Future<void> setHome(double lat, double lng) async {
+    await prefs.setStringList(_homeKey, ['$lat', '$lng']);
+    await prefs.setBool('$_homeKey:on', true);
+    _walkFromHome();
+    _notify();
+  }
+
+  /// الموظف كتب الدقايق بإيده.
+  Future<void> typeWalk(int minutes) async {
+    await prefs.setBool('$_homeKey:on', false);
+    walk = minutes;
+  }
+
+  void _walkFromHome() {
+    if (!walkFromHome) return;
+    final m = homeMeters;
+    if (m != null) walk = walkMinutesFor(m);
   }
 
   String get _alertKey => 'alert:${link.token}';
@@ -193,66 +309,12 @@ class RiderController extends ChangeNotifier {
     if (choice == null) return true;
     await prefs.setBool('$_alertKey:pending', true);
     try {
-      await backend.riderAlertSet(link.token, choice.name, walk ?? kWalkOptions[1]);
+      await backend.riderAlertSet(link.token, choice.name, walk ?? kDefaultWalk);
       await prefs.setBool('$_alertKey:pending', false);
       return true;
     } on Exception catch (e) {
       debugPrint('alert set: $e'); // بالمرة الجاية.
       return false;
-    }
-  }
-
-  String get _smsKey => 'sms:${link.token}';
-
-  /// رقم الموظف إذا طالب رسائل SMS.
-  String? get smsPhone => prefs.getString(_smsKey);
-
-  /// رسائل السواق مطفية، فما رح توصل رسالة.
-  bool get smsOffAtDriver => snapshot?.smsOn == false;
-
-  DateTime? _smsSetAt;
-
-  /// السواق شال رقم الموظف: بنمسحه من هون كمان، وبنخبره.
-  bool smsRemoved = false;
-
-  /// محطة وصلت للسيرفر مع الرقم.
-  String? get _smsStation => prefs.getString('$_smsKey:station');
-
-  /// المحطة تغيرت بدون نت: لسا السواق عنده القديمة.
-  bool get smsPending => smsPhone != null && myStation != null && _smsStation != myStation;
-
-  /// بيرجّع رسالة الخطأ، أو null إذا نجح.
-  Future<String?> setSms(String phone, {String? station}) async {
-    final id = station ?? myStation;
-    if (id == null) return 'اختار محطتك بالأول';
-    try {
-      await backend.riderSmsSet(link.token, phone, id);
-      _smsSetAt = _now();
-      smsRemoved = false;
-      await prefs.setString(_smsKey, phone);
-      await prefs.setString('$_smsKey:station', id);
-      _notify();
-      return null;
-    } on NetworkException {
-      return 'ما في نت. جرّب لما يرجع النت';
-    } on BackendException catch (e) {
-      return e.message;
-    } on AuthException {
-      expired = true;
-      _notify();
-      return 'دخّل كود السواق كمان مرة';
-    }
-  }
-
-  Future<String?> stopSms() async {
-    try {
-      await backend.riderSmsOff(link.token);
-      await prefs.remove(_smsKey);
-      await prefs.remove('$_smsKey:station');
-      _notify();
-      return null;
-    } on Exception {
-      return 'ما في نت. جرّب لما يرجع النت';
     }
   }
 
@@ -299,23 +361,18 @@ class RiderController extends ChangeNotifier {
     _lastAttempt = sent;
     _notify();
     try {
-      final s = await backend.riderSnapshot(link.token, stations.isEmpty ? null : _version);
+      final s = await backend.riderSnapshot(link.token, _all.isEmpty ? null : _version);
       // من لحظة الإرسال: على نت بطيء المعلومة بتبين أقدم شوي، مش أجدد.
       _apply(s, sent);
       offline = false;
-      if (smsPhone != null && s.smsListed == false && (_smsSetAt == null || sent.isAfter(_smsSetAt!))) {
-        await prefs.remove(_smsKey);
-        await prefs.remove('$_smsKey:station');
-        smsRemoved = true;
-      }
-      if (smsPending) unawaited(setSms(smsPhone!));
       unawaited(_registerPush());
       if (_alertPending) unawaited(_saveAlert());
+      unawaited(applyBusAlarm(force: false));
       await prefs.setString(
         _cacheKey,
         jsonEncode({
           'fetched_at': _fetchedAt!.toIso8601String(),
-          'snapshot': {...s.toJson(), 'stations': [for (final x in stations) x.toJson()]},
+          'snapshot': {...s.toJson(), 'stations': [for (final x in _all) x.toJson()]},
         }),
       );
     } on NetworkException {

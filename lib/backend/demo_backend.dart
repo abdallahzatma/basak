@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import '../config.dart';
 import '../core/phone.dart';
+import '../core/direction.dart';
 import '../core/sms_text.dart';
 import '../models.dart';
 import 'backend.dart';
@@ -127,7 +128,7 @@ class DemoBackend implements Backend {
   @override
   Future<void> staffLogout(String token) async {}
 
-  Map<String, dynamic> get _sms => (_db['sms'] ??= <String, dynamic>{}) as Map<String, dynamic>;
+  Map<String, dynamic> get _sms => (_db['sms_numbers'] ??= <String, dynamic>{}) as Map<String, dynamic>;
 
   String _text(String key) =>
       (_db[key] as String?) ?? (key == 'sms_start' ? kSmsStartDefault : kSmsBrokenDefault);
@@ -158,6 +159,7 @@ class DemoBackend implements Backend {
             return {
               'driver': d['name'],
               'line': line['name'],
+              'dir': t['dir'],
               'started_at': t['started_at'],
               'stops': [
                 for (final e in events)
@@ -210,16 +212,6 @@ class DemoBackend implements Backend {
     for (final b in (_db['breakdowns'] as List? ?? const []).cast<Map>()) {
       if (b['driver_id'] == d['id']) b['fixed_at'] ??= _now().toUtc().toIso8601String();
     }
-    await _save();
-  }
-
-  @override
-  Future<void> riderSmsSet(String riderToken, String phone, String stationId) async {
-    _net();
-    if (normalizeMobile(phone) != phone) throw BackendException(backendMessage('bad_phone'));
-    final driver = riderToken.split(':').last;
-    _sms.removeWhere((token, v) => token == riderToken || ((v as Map)['driver'] == driver && v['phone'] == phone));
-    _sms[riderToken] = {'driver': driver, 'phone': phone, 'station_id': stationId};
     await _save();
   }
 
@@ -305,16 +297,24 @@ class DemoBackend implements Backend {
   }
 
   @override
-  Future<void> adminSetLineReport(String token, String lineId, int? report) async {
+  Future<void> adminSetStationBackTimes(String token, String stationId, int? arrive, int? depart) async {
     _admin(token);
-    _line(lineId)['report_min'] = report;
+    final line = _lineOfStation(stationId);
+    _stations(line).firstWhere((s) => s['id'] == stationId).addAll({'back_arrive': arrive, 'back_depart': depart});
+    await _changed(line);
+  }
+
+  @override
+  Future<void> adminSetLineReportBack(String token, String lineId, int? report) async {
+    _admin(token);
+    _line(lineId)['report_back_min'] = report;
     await _save();
   }
 
   @override
-  Future<void> riderSmsOff(String riderToken) async {
-    _net();
-    _sms.remove(riderToken);
+  Future<void> adminSetLineReport(String token, String lineId, int? report) async {
+    _admin(token);
+    _line(lineId)['report_min'] = report;
     await _save();
   }
 
@@ -323,14 +323,32 @@ class DemoBackend implements Backend {
     final d = _driver(token);
     return [
       for (final v in _sms.values)
-        if ((v as Map)['driver'] == d['id']) SmsSub.fromJson(v.cast<String, dynamic>())
+        if ((v as Map)['driver_id'] == d['id']) SmsSub.fromJson(v.cast<String, dynamic>())
     ];
   }
 
   @override
-  Future<void> driverSmsRemove(String token, String phone) async {
-    final d = _driver(token);
-    _sms.removeWhere((_, v) => (v as Map)['driver'] == d['id'] && v['phone'] == phone);
+  Future<List<SmsSub>> adminSmsList(String token) async {
+    _admin(token);
+    return [for (final v in _sms.values) SmsSub.fromJson((v as Map).cast<String, dynamic>())];
+  }
+
+  @override
+  Future<void> adminSmsAdd(String token, String driverId, String name, String phone, String stationId) async {
+    _admin(token);
+    if (normalizeMobile(phone) != phone) throw BackendException(backendMessage('bad_phone'));
+    if (_sms.values.any((v) => (v as Map)['driver_id'] == driverId && v['phone'] == phone)) {
+      throw BackendException(backendMessage('sms_dup'));
+    }
+    final id = const Uuid().v4();
+    _sms[id] = {'id': id, 'driver_id': driverId, 'name': name.trim(), 'phone': phone, 'station_id': stationId};
+    await _save();
+  }
+
+  @override
+  Future<void> adminSmsRemove(String token, String id) async {
+    _admin(token);
+    _sms.remove(id);
     await _save();
   }
 
@@ -353,10 +371,13 @@ class DemoBackend implements Backend {
   }
 
   /// الوسيط لكل مقطع من آخر 10 رحلات على الخط (مثل schema.sql).
-  List<int?> _typical(Map<String, dynamic> line) {
-    final stations = _stations(line);
+  List<int?> _typical(Map<String, dynamic> line, [TripDir dir = TripDir.go]) {
+    final stations = dir == TripDir.go ? _stations(line) : _stations(line).reversed.toList();
     final drivers = {for (final d in _list('drivers')) if (d['line_id'] == line['id']) d['id']};
-    final trips = _trips.values.cast<Map<String, dynamic>>().where((t) => drivers.contains(t['driver_id'])).toList()
+    final trips = _trips.values
+        .cast<Map<String, dynamic>>()
+        .where((t) => drivers.contains(t['driver_id']) && tripDir(t['dir']) == dir)
+        .toList()
       ..sort((a, b) => (b['started_at'] as String).compareTo(a['started_at'] as String));
     final times = [
       for (final t in trips.take(10))
@@ -391,7 +412,6 @@ class DemoBackend implements Backend {
     return RiderSnapshot(
       contactPhone: _db['contact_phone'] as String?,
       smsOn: d['sms_on'] as bool?,
-      smsListed: _sms.containsKey(riderToken),
       brokenAt: broken,
       brokenText: broken == null ? null : _text('sms_broken'),
       serverNow: _now(),
@@ -400,6 +420,7 @@ class DemoBackend implements Backend {
       stations: knownVersion == version ? null : stationsFromJson(line['stations']),
       trip: trip == null ? null : TripInfo.fromJson(trip),
       typical: _typical(line),
+      typicalBack: _typical(line, TripDir.back),
     );
   }
 
@@ -415,6 +436,7 @@ class DemoBackend implements Backend {
       smsStart: _text('sms_start'),
       smsBroken: _text('sms_broken'),
       reportMin: line['report_min'] as int?,
+      reportBackMin: line['report_back_min'] as int?,
       presentAt: DateTime.tryParse(_presentToday(d) ?? ''),
     );
   }
@@ -436,6 +458,7 @@ class DemoBackend implements Backend {
       batch.tripId,
       () => <String, dynamic>{
         'driver_id': d['id'],
+        'dir': batch.dir.name,
         'started_at': iso(batch.startedAgo),
         'ended_at': null,
         'events': <dynamic>[],
@@ -482,6 +505,7 @@ class DemoBackend implements Backend {
             'on_road': _latestTrip(d['id'] as String) != null && _latestTrip(d['id'] as String)!['ended_at'] == null,
             'present_at': _presentToday(d),
             'last_start': _latestTrip(d['id'] as String)?['started_at'],
+            'last_dir': _latestTrip(d['id'] as String)?['dir'],
             'last_station_id': (_latestTrip(d['id'] as String)?['events'] as List?)?.lastOrNull?['station_id'],
             'last_at': (_latestTrip(d['id'] as String)?['events'] as List?)?.lastOrNull?['at'],
           }

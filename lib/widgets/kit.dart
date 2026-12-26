@@ -596,7 +596,15 @@ class Labeled extends StatelessWidget {
 
 /// خانة أرقام: بتقبل الأرقام العربية كمان.
 class DigitsField extends StatelessWidget {
-  const DigitsField({super.key, required this.controller, this.hint, this.obscure = false, this.maxLength, this.onSubmitted});
+  const DigitsField(
+      {super.key,
+      required this.controller,
+      this.hint,
+      this.obscure = false,
+      this.maxLength,
+      this.onSubmitted,
+      this.onChanged});
+  final ValueChanged<String>? onChanged;
 
   final TextEditingController controller;
   final String? hint;
@@ -612,6 +620,7 @@ class DigitsField extends StatelessWidget {
         textDirection: TextDirection.ltr,
         textAlign: TextAlign.right,
         onSubmitted: onSubmitted,
+        onChanged: onChanged,
         style: ts(17, weight: FontWeight.w700, color: C.ink),
         inputFormatters: [
           TextInputFormatter.withFunction((_, v) => v.copyWith(text: westernDigits(v.text))),

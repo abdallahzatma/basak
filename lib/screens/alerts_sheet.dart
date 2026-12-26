@@ -4,23 +4,22 @@ import '../core/smart.dart';
 import '../rider_controller.dart';
 import '../theme.dart';
 import '../widgets/kit.dart';
-import 'sms_sheet.dart';
+import '../widgets/sound_check.dart';
+import 'walk_picker.dart';
+import 'bus_alarm_sheet.dart';
+import 'permissions_screen.dart';
 
 /// «نبّهني»: متى بدك إشعار.
 Future<void> showAlertsSheet(BuildContext context, RiderController c) => showAppSheet<void>(
       context,
       title: 'نبّهني',
-      builder: (sheet) => _Alerts(c, () {
-        Navigator.of(sheet).pop();
-        showSmsSheet(context, c);
-      }),
+      builder: (sheet) => _Alerts(c),
     );
 
 class _Alerts extends StatefulWidget {
-  const _Alerts(this.c, this.onSms);
+  const _Alerts(this.c);
 
   final RiderController c;
-  final VoidCallback onSms;
 
   @override
   State<_Alerts> createState() => _AlertsState();
@@ -28,7 +27,6 @@ class _Alerts extends StatefulWidget {
 
 class _AlertsState extends State<_Alerts> {
   late RiderAlert _choice = widget.c.alert ?? RiderAlert.leave;
-  late int _walk = widget.c.walk ?? kWalkOptions[1];
   bool _busy = false;
 
   static const _options = [
@@ -42,7 +40,7 @@ class _AlertsState extends State<_Alerts> {
     setState(() => _busy = true);
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    widget.c.walk = _walk;
+    widget.c.walk ??= kDefaultWalk;
     final sent = await widget.c.setAlert(_choice);
     navigator.pop();
     messenger
@@ -93,26 +91,26 @@ class _AlertsState extends State<_Alerts> {
             style: ts(14, color: C.muted)),
         const SizedBox(height: 10),
         for (final (value, label, detail) in _options) _option(value, label, detail),
-        AnimatedSize(
-          duration: anim(context, 220),
-          alignment: Alignment.topCenter,
-          child: _choice != RiderAlert.leave
-              ? const SizedBox(width: double.infinity)
-              : Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    Text('قديش مشيك للمحطة؟', style: ts(13, weight: FontWeight.w700, color: C.muted)),
-                    const SizedBox(height: 6),
-                    Segmented<int>(
-                      options: [for (final m in kWalkOptions) (m, '$m د', null)],
-                      value: _walk,
-                      onChanged: (v) => setState(() => _walk = v),
-                    ),
-                  ]),
-                ),
-        ),
+        if (_choice == RiderAlert.leave) Padding(padding: const EdgeInsets.only(bottom: 10), child: WalkPicker(widget.c)),
         const SizedBox(height: 6),
+        const SoundCheck(driver: false),
+        const SizedBox(height: 10),
         Btn(_busy ? 'لحظة...' : 'احفظ', onTap: _busy ? null : _save),
-        Center(child: LinkText('بدي SMS، بيوصل بدون نت', onTap: widget.onSms)),
+        const SizedBox(height: 6),
+        Text('بدك SMS بدون نت؟ اطلب من المسؤول يضيف رقمك', textAlign: TextAlign.center, style: ts(13, color: C.muted)),
+        Center(
+          child: LinkText('منبّه يذكرك بالباص', onTap: () {
+            final navigator = Navigator.of(context);
+            final outer = navigator.context;
+            navigator.pop();
+            showBusAlarmSheet(outer, widget.c);
+          }),
+        ),
+        Center(
+          child: LinkText('أذونات التطبيق', onTap: () {
+            final navigator = Navigator.of(context);
+            navigator.push(MaterialPageRoute<void>(builder: (_) => PermissionsScreen(role: null, onDone: navigator.pop)));
+          }),
+        ),
       ]);
 }

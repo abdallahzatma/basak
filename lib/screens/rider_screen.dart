@@ -6,6 +6,9 @@ import '../config.dart';
 import '../core/arabic.dart';
 import '../core/eta.dart';
 import '../core/smart.dart';
+import '../core/direction.dart';
+import '../core/report.dart';
+import '../driver/device_guard.dart';
 import '../core/sms_text.dart';
 import '../dial.dart';
 import '../models.dart';
@@ -15,9 +18,11 @@ import '../theme.dart';
 import '../widgets/kit.dart';
 import '../widgets/now_line.dart';
 import '../widgets/road.dart';
+import '../widgets/sound_check.dart';
 import 'alerts_sheet.dart';
 import 'pick_stop.dart';
-import 'sms_sheet.dart';
+import 'walk_picker.dart';
+import 'bus_alarm_sheet.dart';
 
 /// شاشة الموظف: فوق الجواب، وتحته شو تعمل هلأ، وبعدها محطات الخط.
 class RiderScreen extends StatefulWidget {
@@ -38,7 +43,10 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
       backend: widget.state.backend,
       prefs: widget.state.prefs,
       link: widget.link,
-      pushToken: kPushConfigured && !widget.preview ? firebasePushToken : null);
+      pushToken: kPushConfigured && !widget.preview ? firebasePushToken : null,
+      guard: widget.preview
+          ? null
+          : widget.state.deviceGuard ?? (widget.state.simulate ? AlwaysOnGuard() : AndroidGuard()));
   bool _skippedPick = false;
   bool _picking = false;
 
@@ -78,11 +86,10 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
             return PickStopView(
               stations: _c.stations,
               selected: _c.myStation,
-              walk: _c.walk ?? kWalkOptions[1],
+              walkPicker: WalkPicker(_c, tiles: !widget.preview),
               onPick: (id) => _c.myStation = id,
-              onWalk: (m) => _c.walk = m,
               onDone: () {
-                _c.walk = _c.walk ?? kWalkOptions[1];
+                _c.walk = _c.walk ?? kDefaultWalk;
                 setState(() => _skippedPick = true);
               },
               onSkip: () => setState(() => _skippedPick = true),
@@ -102,11 +109,10 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
         builder: (context, _) => PickStopView(
           stations: _c.stations,
           selected: _c.myStation,
-          walk: _c.walk ?? kWalkOptions[1],
+          walkPicker: WalkPicker(_c, tiles: !widget.preview),
           onPick: (id) => _c.myStation = id,
-          onWalk: (m) => _c.walk = m,
           onDone: () {
-            _c.walk = _c.walk ?? kWalkOptions[1];
+            _c.walk = _c.walk ?? kDefaultWalk;
             navigator.pop();
           },
           onSkip: navigator.pop,
@@ -293,6 +299,9 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
   Widget _headline(_View v) {
     final fg = v.onHero;
     final dark = fg == C.white;
+    // بالرجعة الموظف على الباص أو بالشغل: السؤال متى بينزل بمحطته.
+    final back = _c.dir == TripDir.back;
+    final arrives = back ? 'بتوصل محطتك بعد' : 'بيوصلك بعد';
     Widget over(String s) => Text(s, textAlign: TextAlign.center, style: ts(16, weight: FontWeight.w700, color: fg));
     Widget big(String s, [double size = 44]) => FittedBox(
           fit: BoxFit.scaleDown,
@@ -355,7 +364,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
         ]);
       case RiderPhase.waiting:
         children.addAll([
-          over('متى بيوصلك؟'),
+          over(back ? 'باص الرجعة' : 'متى بيوصلك؟'),
           const SizedBox(height: 6),
           big(_c.unsure ? 'ما قدرنا نتأكد' : 'الباص لسا ما طلع', 36),
           const SizedBox(height: 6),
@@ -406,7 +415,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
                   ? 'الـGPS مطفي عند السواق'
                   : 'ما وصل تحديث من ${ago(_c.age!).replaceFirst('قبل ', '')}';
           if (v.eta != null && v.left! > const Duration(seconds: 90)) {
-            children.addAll([over('تقدير: بيوصلك بعد حوالي'), number(v.left!)]);
+            children.addAll([over('تقدير: $arrives حوالي'), number(v.left!)]);
           } else if (v.eta != null) {
             children.addAll([over('تقدير'), const SizedBox(height: 8), big('على الأغلب قرّب من محطتك', 30)]);
           } else {
@@ -437,17 +446,17 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
             const SizedBox(height: 14),
             live('مباشر، ${ago(_c.age!)}', dot: fg),
             strip(fill: C.must),
-            label('اركب هلأ'),
+            label(back ? 'هون بتنزل' : 'اركب هلأ'),
           ]);
         } else if (v.passed) {
           final at = v.trip!.reached[v.mine!.id];
           final next = last + 1 < stations.length ? stations[last + 1].name : null;
           children.addAll([
-            over('الباص مرّ من محطتك'),
+            over(back ? 'الباص وصل محطتك' : 'الباص مرّ من محطتك'),
             if (at != null) big(clock(at, period: false), 60),
             live('مباشر، ${ago(_c.age!)}', dot: dot),
             strip(fill: const Color(0xFF8B91A1)),
-            label(next == null ? 'وصل آخر الخط' : 'كمّل لمحطة $next'),
+            label(next == null ? 'وصل آخر الخط' : 'كمّل على $next'),
           ]);
         } else if (v.eta == null) {
           children.addAll([
@@ -463,9 +472,9 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
           if (left <= Duration.zero) {
             children.addAll([over('الباص'), const SizedBox(height: 8), big('المفروض يوصلك هلأ', 34)]);
           } else if (left <= const Duration(seconds: 90)) {
-            children.addAll([over('بيوصلك بعد'), const SizedBox(height: 8), big('دقيقة أو أقل', 44)]);
+            children.addAll([over(arrives), const SizedBox(height: 8), big('دقيقة أو أقل', 44)]);
           } else {
-            children.addAll([over('بيوصلك بعد حوالي'), number(left)]);
+            children.addAll([over('$arrives حوالي'), number(left)]);
           }
           children.addAll([
             live('مباشر، ${ago(_c.age!)}', dot: dot),
@@ -489,6 +498,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
     final walk = _c.walk;
     final now = DateTime.now();
     String at(int minutes) => clockMinutes(minutes).split(' ').first;
+    if (_c.dir == TripDir.back) return _backTip(v, at);
     switch (v.phase) {
       case RiderPhase.loading || RiderPhase.broken:
         return null;
@@ -569,10 +579,37 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
         final until = leave.difference(_c.serverTime!);
         return _Tip(
           until <= const Duration(seconds: 45) ? 'اطلع من البيت هلأ' : 'اطلع من البيت ${clock(leave, period: false)}',
-          until <= const Duration(seconds: 45) ? 'مشيك $walk دقايق' : 'بعد ${minutesText(until)}، ومشيك $walk دقايق',
+          until <= const Duration(seconds: 45)
+              ? 'مشيك ${minutesText(Duration(minutes: walk))}'
+              : 'بعد ${minutesText(until)}، ومشيك ${minutesText(Duration(minutes: walk))}',
           tag: late ?? (v.late != null ? 'بوقته' : null),
           tone: late != null ? _Tone.late : _Tone.ok,
         );
+    }
+  }
+
+  /// الرجعة: الباص بيطلع من الشغل، والموظف بده يعرف متى بينزل بمحطته.
+  Widget? _backTip(_View v, String Function(int) at) {
+    final stations = _c.stations;
+    if (stations.isEmpty || v.phase == RiderPhase.loading || v.phase == RiderPhase.broken) return null;
+    final leave = stations.first.depart ?? stations.first.arrive;
+    final mine = v.mine?.arrive ?? v.mine?.depart;
+    switch (v.phase) {
+      case RiderPhase.waiting:
+        if (leave == null) return null;
+        return _Tip(
+          'باص الرجعة بيطلع ${at(leave)} من ${stations.first.name}',
+          mine == null ? 'اختار محطتك لتعرف متى بتوصلها' : 'بتوصل محطتك عادة ${at(mine)}',
+          tag: 'المعتاد',
+          tone: _Tone.ok,
+          onTap: v.mine == null ? _changeStop : null,
+        );
+      case RiderPhase.finished:
+        return mine == null ? null : _Tip('بكرا بتوصل محطتك عادة ${at(mine)}', 'بالرجعة من الشغل', tone: _Tone.ok);
+      default:
+        if (v.eta == null || v.passed) return null;
+        return _Tip('بتوصل محطتك حوالي ${clock(v.eta!.arrival, period: false)}', 'رحلة الرجعة من الشغل',
+            tone: _Tone.ok, icon: Icons.place_outlined);
     }
   }
 
@@ -609,7 +646,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
     } else if (stations.isNotEmpty) {
       final line = _c.snapshot?.lineName ?? widget.link.lineName;
       children.addAll([
-        RoadList.header('محطات $line'),
+        RoadList.header('محطات $line${_c.dir == TripDir.back ? '، رجعة' : ''}'),
         const SizedBox(height: 6),
         Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: _road(v)),
       ]);
@@ -626,11 +663,12 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
         ]);
       }
     }
-    if (_c.smsRemoved) {
-      children.addAll([
-        const SizedBox(height: 10),
-        const Notice('السواق شال رقمك من الرسائل. إذا بدك، سجّله من جديد.', background: C.redSoft, foreground: C.red),
-      ]);
+    if (!widget.preview && _c.stations.isNotEmpty && v.phase != RiderPhase.loading) {
+      final next = _c.busAlarm.next(DateTime.now());
+      children.add(Center(
+        child: LinkText(next == null ? 'شغّل منبّه يذكرك بالباص' : 'المنبّه الجاي: ${dayName(next)}، ${clock(next)}',
+            color: C.navy, onTap: () => showBusAlarmSheet(context, _c)),
+      ));
     }
     if (widget.preview) children.add(Center(child: LinkText('رجوع لشاشة السواق', onTap: _back)));
     return children;
@@ -667,7 +705,11 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
       }
       rows.add(RoadStop(
         s.name,
-        note: i == _c.myIndex ? 'محطتك' : lastRow && stations.length > 1 && !s.name.contains('العمل') ? 'مقر العمل' : null,
+        note: i == _c.myIndex
+            ? 'محطتك'
+            : (_c.dir == TripDir.go ? lastRow : i == 0) && stations.length > 1 && !s.name.contains('العمل')
+                ? 'مقر العمل'
+                : null,
         mine: i == _c.myIndex,
         done: i <= last,
         arrive: arrive,
@@ -712,35 +754,18 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
     } else {
       (label, icon, tap) = ('نبّهني لما يقرّب', Icons.notifications_none_rounded, () => showAlertsSheet(context, _c));
     }
-    final sms = !widget.preview && _c.stations.isNotEmpty && _c.myIndex >= 0;
     return Container(
       decoration: const BoxDecoration(color: C.white, border: Border(top: BorderSide(color: C.line))),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
       child: SafeArea(
         top: false,
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Row(children: [
-            Expanded(child: Btn(label, icon: icon, onTap: tap)),
-            if (sms) ...[
-              const SizedBox(width: 10),
-              SizedBox(
-                width: 84,
-                child: Btn('SMS',
-                    kind: Kind.ghost, onTap: () => showSmsSheet(context, _c)),
-              ),
-            ],
-          ]),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Btn(label, icon: icon, onTap: tap),
           const SizedBox(height: 6),
-          Text(
-              _c.offline
-                  ? 'النت ضعيف. بتحدّث لحالي أول ما يرجع'
-                  : sms && _c.smsPhone != null
-                      ? (_c.smsOffAtDriver ? 'رسائل SMS مطفية عند السواق' : 'رسائل SMS شغّالة')
-                      : 'بيشتغل حتى لو نتك ضعيف',
-              textAlign: TextAlign.center,
-              style: ts(14,
-                  color: sms && _c.smsPhone != null && _c.smsOffAtDriver ? C.red : C.muted,
-                  weight: sms && _c.smsPhone != null ? FontWeight.w700 : FontWeight.w500)),
+          Text(_c.offline ? 'النت ضعيف. بتحدّث لحالي أول ما يرجع' : 'بيشتغل حتى لو نتك ضعيف',
+              textAlign: TextAlign.center, style: ts(14, color: C.muted)),
+          // اختار إشعار، بس موبايله رح يكتمه: منحكيله.
+          if (!widget.preview && _c.alert != null && _c.pushToken != null) const SoundCheck(driver: false, warnOnly: true),
         ]),
       ),
     );

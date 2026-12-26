@@ -16,6 +16,7 @@ import 'push.dart';
 import 'screens/admin_screens.dart';
 import 'screens/driver_screens.dart';
 import 'screens/join_screen.dart';
+import 'screens/permissions_screen.dart';
 import 'screens/rider_screen.dart';
 import 'screens/splash_screen.dart';
 import 'theme.dart';
@@ -29,7 +30,7 @@ Future<void> main() async {
   unawaited(initPush());
   final prefs = await SharedPreferences.getInstance();
   final Backend backend = kDemoMode ? DemoBackend(prefs) : SupabaseBackend(kSupabaseUrl, kSupabaseAnonKey);
-  runApp(BasakApp(state: AppState(backend, prefs)));
+  runApp(BasakApp(state: AppState(backend, prefs, askPermissions: true)));
 }
 
 class BasakApp extends StatelessWidget {
@@ -61,12 +62,18 @@ class Home extends StatelessWidget {
         listenable: state,
         builder: (context, _) {
           final staff = state.staff;
+          final rider = state.rider;
+          if (staff != null || rider != null) {
+            final role = staff?.role;
+            if (state.needsPermissions(role)) {
+              return PermissionsScreen(role: role, onDone: () => unawaited(state.permissionsDone(role)));
+            }
+          }
           if (staff != null) {
             return staff.role == Role.admin
                 ? AdminShell(key: ValueKey(staff.token), state: state)
                 : DriverShell(key: ValueKey(staff.token), state: state);
           }
-          final rider = state.rider;
           if (rider != null) return RiderScreen(key: ValueKey(rider.token), state: state, link: rider);
           return JoinScreen(state: state);
         },

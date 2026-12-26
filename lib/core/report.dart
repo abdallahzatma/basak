@@ -1,4 +1,5 @@
 import '../models.dart';
+import 'direction.dart';
 
 /// متأخر: وصل بعد وقته المعتاد بأكتر من هيك.
 const kLateAfter = Duration(minutes: 5);
@@ -32,7 +33,14 @@ class StationStat {
 
 class LineStat {
   const LineStat(
-      {required this.line, required this.driver, required this.trips, this.average, required this.stations});
+      {required this.line,
+      required this.driver,
+      required this.trips,
+      this.average,
+      required this.stations,
+      this.dir = TripDir.go});
+
+  final TripDir dir;
 
   final String line;
   final String driver;
@@ -48,12 +56,12 @@ class LineStat {
 /// إحصائيات لكل سواق على خطه. بتنحسب على موبايل المسؤول من سجل الرحلات.
 /// الرحلات اللي ما وصلت ولا محطة (كبسة تجربة) ما بتنحسب.
 List<LineStat> lineStats(List<ReportTrip> trips) {
-  final groups = <(String, String), List<ReportTrip>>{};
+  final groups = <(String, String, TripDir), List<ReportTrip>>{};
   for (final t in trips) {
-    if (t.stops.isNotEmpty) groups.putIfAbsent((t.line, t.driver), () => []).add(t);
+    if (t.stops.isNotEmpty) groups.putIfAbsent((t.line, t.driver, t.dir), () => []).add(t);
   }
   return [
-    for (final MapEntry(key: (line, driver), value: list) in groups.entries)
+    for (final MapEntry(key: (line, driver, dir), value: list) in groups.entries)
       () {
         final times = <String, List<int>>{};
         final offsets = <String, List<int>>{};
@@ -72,6 +80,7 @@ List<LineStat> lineStats(List<ReportTrip> trips) {
 
         final names = times.keys.toList()..sort((a, b) => median(offsets[a]!).compareTo(median(offsets[b]!)));
         return LineStat(
+          dir: dir,
           line: line,
           driver: driver,
           trips: list.length,
@@ -96,11 +105,12 @@ String reportCsv(AdminReport r) {
   String two(int n) => n.toString().padLeft(2, '0');
   String date(DateTime t) => '${t.toLocal().year}-${two(t.toLocal().month)}-${two(t.toLocal().day)}';
   String time(DateTime t) => '${two(t.toLocal().hour)}:${two(t.toLocal().minute)}';
+  String line(ReportTrip t) => cell(t.dir == TripDir.back ? '${t.line} (رجعة)' : t.line);
   return [
     'التاريخ,السواق,الخط,المحطة,وقت الوصول',
     for (final t in r.trips) ...[
-      '${date(t.startedAt)},${cell(t.driver)},${cell(t.line)},بداية الرحلة,${time(t.startedAt)}',
-      for (final s in t.stops) '${date(t.startedAt)},${cell(t.driver)},${cell(t.line)},${cell(s.name)},${time(s.at)}',
+      '${date(t.startedAt)},${cell(t.driver)},${line(t)},بداية الرحلة,${time(t.startedAt)}',
+      for (final s in t.stops) '${date(t.startedAt)},${cell(t.driver)},${line(t)},${cell(s.name)},${time(s.at)}',
     ],
     for (final b in r.breakdowns) ...[
       '${date(b.at)},${cell(b.driver)},,عطل بالباص,${time(b.at)}',

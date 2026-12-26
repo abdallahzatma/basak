@@ -37,7 +37,10 @@ String lateShort(int minutes) => minutes >= kLateMinutes
 DateTime leaveAt(DateTime arrival, int walkMinutes) => arrival.subtract(Duration(minutes: walkMinutes));
 
 /// خيارات «قديش المشي من البيت لمحطتك» بالدقايق.
-const kWalkOptions = [2, 5, 10, 15];
+const kDefaultWalk = 5;
+
+/// دقايق المشي من مسافة خط مستقيم: الطريق الحقيقي أطول بشوي (×1.3)، ومشي 75 متر بالدقيقة.
+int walkMinutesFor(double meters) => (meters * 1.3 / 75).ceil().clamp(1, 60);
 
 /// متى الموظف بده إشعار.
 enum RiderAlert { leave, start, two, one }

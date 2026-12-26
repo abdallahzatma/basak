@@ -7,19 +7,23 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../app_state.dart';
+import '../core/direction.dart';
+import 'permissions_screen.dart';
 import '../backend/demo_backend.dart';
 import '../config.dart';
 import '../core/arabic.dart';
 import '../core/report.dart';
-import '../core/shift.dart';
 import '../core/smart.dart';
 import '../driver/device_guard.dart';
 import '../driver/trip_controller.dart';
 import '../models.dart';
 import '../theme.dart';
+import '../widgets/alarm_settings.dart';
 import '../widgets/kit.dart';
 import '../widgets/now_line.dart';
 import '../widgets/road.dart';
+import '../widgets/sound_check.dart';
+import '../widgets/switch_row.dart';
 import 'rider_screen.dart';
 
 class DriverShell extends StatefulWidget {
@@ -189,7 +193,7 @@ class _StartView extends StatelessWidget {
     final alert = controller.gpsOff || controller.dataOff;
     final hour = DateTime.now().hour;
     final name = home?.driverName ?? state.staff?.name ?? '';
-    final button = (height * .23).clamp(132.0, 184.0);
+    final button = (height * .21).clamp(124.0, 184.0);
     return SafeArea(
       child: Column(children: [
         Padding(
@@ -227,6 +231,17 @@ class _StartView extends StatelessWidget {
                       const Notice('خبر التصليح بيوصل للموظفين لما يرجع النت', background: C.greenSoft, foreground: C.green),
                       const SizedBox(height: 10),
                     ],
+                    Container(
+                      decoration: BoxDecoration(color: const Color(0xFFE9E8E2), borderRadius: BorderRadius.circular(18)),
+                      child: Segmented<TripDir>(
+                        options: const [(TripDir.go, 'الصبح: للشغل', null), (TripDir.back, 'المسا: رجعة', null)],
+                        value: controller.nextDir,
+                        selected: C.white,
+                        selectedText: C.navy,
+                        onChanged: controller.pickDir,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
                     if (!alert) ...[_NextTrip(controller: controller), const SizedBox(height: 10)],
                     _DutyCard(controller: controller),
                   ],
@@ -322,7 +337,8 @@ class _NextTripState extends State<_NextTrip> {
             textAlign: TextAlign.center, style: ts(16, weight: FontWeight.w800, color: C.white)),
       );
     }
-    final leave = home.stations.first.depart ?? home.stations.first.arrive;
+    final route = controller.route;
+    final leave = route.first.depart ?? route.first.arrive;
     final now = DateTime.now();
     final until = leave == null ? null : leave - (now.hour * 60 + now.minute);
     final late = until != null && until <= -kLateMinutes && until > -120;
@@ -340,7 +356,7 @@ class _NextTripState extends State<_NextTrip> {
     return Press(
       radius: 26,
       color: C.navy,
-      onTap: () => _showSchedule(context, home.stations),
+      onTap: () => _showSchedule(context, route),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -364,11 +380,11 @@ class _NextTripState extends State<_NextTrip> {
           Row(children: [
             dot(C.leaf),
             const SizedBox(width: 8),
-            name(home.stations.first.name),
+            name(route.first.name),
             const SizedBox(width: 10),
             Expanded(child: Container(height: 2, color: C.white.withValues(alpha: .35))),
             const SizedBox(width: 10),
-            name(home.stations.last.name),
+            name(route.last.name),
             const SizedBox(width: 8),
             dot(C.must),
           ]),
@@ -404,7 +420,8 @@ class _DutyCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final report = controller.home?.reportMin;
+    final back = controller.nextDir == TripDir.back;
+    final report = back ? controller.home?.reportBackMin : controller.home?.reportMin;
     final present = controller.presentAt;
     return Panel(
       radius: 22,
@@ -412,7 +429,7 @@ class _DutyCard extends StatelessWidget {
       child: Row(children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('دوامك اليوم', style: ts(14, weight: FontWeight.w700, color: C.muted)),
+            Text(back ? 'دوام المسا' : 'دوام الصبح', style: ts(14, weight: FontWeight.w700, color: C.muted)),
             Text(report == null ? 'سجّل لما توصل' : 'الحضور ${clockMinutes(report).split(' ').first}',
                 style: ts(18, weight: FontWeight.w800, color: C.navy)),
           ]),
@@ -621,11 +638,11 @@ Future<void> _confirmFixed(BuildContext context, TripController controller) asyn
 
 /// خطوة تأكيد: الرسائل ما بترجع بعد ما تنبعت.
 Future<void> _confirmBreakdown(BuildContext context, TripController controller) async {
-  final count = controller.smsOn ? controller.smsSubs.length : 0;
+  final count = controller.smsOn ? controller.smsTargets.length : 0;
   final ok = await askDialog(context,
       title: 'الباص خربان؟',
       body: '${controller.running ? 'الرحلة رح تنتهي، و' : ''}الموظفين رح يشوفوا «ما في مواصلات اليوم».\n'
-          '${!controller.smsOn ? 'رسائل SMS مطفية، فما رح توصلهم رسالة.' : count == 0 ? 'ولا موظف سجّل رقمه، فما رح تنبعت رسائل.' : 'رح تنبعت رسالة من شريحتك لـ${employeesCount(count)}.'}',
+          '${!controller.smsOn ? 'رسائل SMS مطفية، فما رح توصلهم رسالة.' : count == 0 ? 'ما في أرقام مختارة، فما رح تنبعت رسائل.' : 'رح تنبعت رسالة من شريحتك لـ${employeesCount(count)}.'}',
       ok: 'بلّغ الموظفين');
   if (ok) await controller.reportBreakdown();
 }
@@ -1047,12 +1064,27 @@ class DriverSettingsScreen extends StatelessWidget {
               heading('رسائل SMS'),
               Panel(radius: 22, child: _SmsSettings(controller: controller)),
               heading('منبّه الدوام'),
-              Panel(radius: 22, child: _ShiftSettings(controller: controller)),
+              Panel(
+                radius: 22,
+                child: AlarmSettings(
+                  title: 'منبّه الدوام',
+                  subtitle: 'بيرن قبل الدوام، حتى والتطبيق مسكر',
+                  plan: controller.shift,
+                  onSet: controller.setShift,
+                  goLabel: 'دوام الصبح',
+                  goLocked: controller.home?.reportMin == null ? null : 'حضور الصبح (من المسؤول)',
+                  backLabel: 'دوام المسا',
+                  backLocked: controller.home?.reportBackMin == null ? null : 'حضور المسا (من المسؤول)',
+                  lockedNote: 'هالوقت المسؤول بغيّره',
+                ),
+              ),
+              heading('صوت التنبيهات'),
+              const Panel(radius: 22, child: SoundCheck(driver: true)),
               if (state.demo) ...[
                 const SizedBox(height: 10),
                 Panel(
                   radius: 22,
-                  child: _SwitchRow(
+                  child: SwitchRow(
                     title: 'محاكاة الحركة (تجربة)',
                     subtitle: 'باص وهمي بمشي على المحطات. طفيها عشان تجرّب GPS الموبايل',
                     value: state.simulate,
@@ -1061,6 +1093,12 @@ class DriverSettingsScreen extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: 16),
+              Btn('أذونات التطبيق', kind: Kind.ghost, icon: Icons.verified_user_outlined, radius: 20, onTap: () {
+                final navigator = Navigator.of(context);
+                navigator.push(MaterialPageRoute<void>(
+                    builder: (_) => PermissionsScreen(role: Role.driver, onDone: navigator.pop)));
+              }),
+              const SizedBox(height: 10),
               Btn('تسجيل الخروج', kind: Kind.dangerLine, icon: Icons.logout_rounded, radius: 20, onTap: () {
                 Navigator.of(context).popUntil((r) => r.isFirst);
                 state.logout();
@@ -1188,11 +1226,37 @@ class _SmsSettings extends StatelessWidget {
   Widget build(BuildContext context) {
     final subs = controller.smsOn ? controller.smsSubs : const <SmsSub>[];
     final names = {for (final s in controller.home?.stations ?? const <Station>[]) s.id: s.name};
+    final mode = controller.smsMode;
+    final picked = controller.smsPicked;
+    Widget option(SmsMode value, String label, String detail) {
+      final on = mode == value;
+      return Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Semantics(
+          inMutuallyExclusiveGroup: true,
+          checked: on,
+          child: Press(
+            radius: 14,
+            color: on ? C.mustSoft : C.white,
+            side: BorderSide(color: on ? C.ink : C.line, width: 2),
+            onTap: () => controller.setSmsMode(value),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text(label, style: ts(15, weight: FontWeight.w800, color: C.ink)),
+                Text(detail, style: ts(13, color: C.muted)),
+              ]),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _SwitchRow(
+      SwitchRow(
         icon: Icons.sms_outlined,
         title: 'رسائل للموظفين',
-        subtitle: 'لما تبدأ الرحلة، من رصيد شريحتك، حتى بدون نت',
+        subtitle: 'من رصيد شريحتك، حتى بدون نت. الأرقام بيضيفها المسؤول',
         value: controller.smsOn,
         onChanged: (v) => _toggle(context, v),
       ),
@@ -1201,162 +1265,41 @@ class _SmsSettings extends StatelessWidget {
         _SimPicker(controller: controller),
         if (_smsWarning(controller) case final warning?)
           Text(warning, style: ts(13, weight: FontWeight.w800, color: C.red)),
-        Text(subs.isEmpty ? 'لسا ولا موظف سجّل رقمه عشان توصله رسالة' : 'اللي بدهم توصلهم رسالة: ${subs.length}',
+        Text('لمين تنبعت؟', style: ts(13, weight: FontWeight.w700, color: C.muted)),
+        option(SmsMode.all, 'للكل', 'أول ما تبدأ الرحلة'),
+        option(SmsMode.picked, 'لناس بتختارهم', 'أول ما تبدأ الرحلة، للي عليهم صح'),
+        option(SmsMode.stations, 'محطة محطة', 'كل موظف بتوصله لما الباص يطلع من المحطة اللي قبله'),
+        const SizedBox(height: 10),
+        Text(subs.isEmpty ? 'لسا المسؤول ما ضاف أرقام' : 'الأرقام: ${subs.length}',
             style: ts(14, weight: FontWeight.w700, color: C.ink)),
         for (final s in subs) ...[
           const Divider(height: 1, color: C.line),
-          Row(children: [
-            Text(s.phone, textDirection: TextDirection.ltr, style: ts(14, weight: FontWeight.w800, color: C.ink)),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(names[s.stationId] ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(14, color: C.muted)),
-            ),
-            IconButton(
-              tooltip: 'شيل الرقم ${s.phone}',
-              icon: const Icon(Icons.close_rounded, size: 18, color: C.muted),
-              onPressed: () async {
-                try {
-                  await controller.removeSmsSub(s.phone);
-                } on Exception {
-                  if (context.mounted) toast(context, 'ما في نت. جرّب لما يرجع النت');
-                }
-              },
-            ),
-          ]),
-        ],
-      ],
-    ]);
-  }
-}
-
-/// مفتاح مع عنوان وشرح.
-class _SwitchRow extends StatelessWidget {
-  const _SwitchRow({required this.title, required this.subtitle, required this.value, required this.onChanged, this.icon});
-
-  final String title;
-  final String subtitle;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-  final IconData? icon;
-
-  @override
-  Widget build(BuildContext context) => MergeSemantics(
-        child: InkWell(
-          onTap: () => onChanged(!value),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(children: [
-              if (icon != null) ...[
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(color: C.greenSoft, borderRadius: BorderRadius.circular(14)),
-                  child: Icon(icon, color: C.green, size: 22),
+          InkWell(
+            onTap: mode != SmsMode.picked ? null : () => controller.setSmsPicked(s.phone, !picked.contains(s.phone)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(children: [
+                if (mode == SmsMode.picked) ...[
+                  Icon(picked.contains(s.phone) ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+                      color: picked.contains(s.phone) ? C.navy : C.muted, size: 22),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(s.name.isEmpty ? s.phone : s.name,
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(14, weight: FontWeight.w800, color: C.ink)),
+                    Text(names[s.stationId] ?? 'بدون محطة',
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(13, color: C.muted)),
+                  ]),
                 ),
-                const SizedBox(width: 12),
-              ],
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(title, style: ts(16, weight: FontWeight.w800, color: C.ink)),
-                  Text(subtitle, style: ts(13, color: C.muted)),
-                ]),
-              ),
-              const SizedBox(width: 8),
-              Switch(value: value, onChanged: onChanged, activeTrackColor: C.green, activeThumbColor: C.white),
-            ]),
+                if (s.name.isNotEmpty) Text(s.phone, textDirection: TextDirection.ltr, style: ts(13, color: C.muted)),
+              ]),
+            ),
           ),
-        ),
-      );
-}
-
-class _ShiftSettings extends StatelessWidget {
-  const _ShiftSettings({required this.controller});
-
-  final TripController controller;
-
-  static const _days = [(6, 'السبت'), (7, 'الأحد'), (1, 'الإثنين'), (2, 'التلاتا'), (3, 'الأربعا'), (4, 'الخميس'), (5, 'الجمعة')];
-
-  Future<void> _set(BuildContext context, ShiftPlan plan) async {
-    if (!await controller.setShift(plan) && context.mounted) {
-      toast(context, 'اسمح للتطبيق بالإشعارات عشان المنبّه يرن');
-    }
-  }
-
-  Future<int?> _pick(BuildContext context, int minutes) async {
-    final t = await showTimePicker(context: context, initialTime: TimeOfDay(hour: minutes ~/ 60, minute: minutes % 60));
-    return t == null ? null : t.hour * 60 + t.minute;
-  }
-
-  ShiftPlan _toggle(ShiftPlan plan, int day) =>
-      plan.copyWith(days: plan.days.contains(day) ? ([...plan.days]..remove(day)) : [...plan.days, day]);
-
-  Widget _chip(String label, bool on, VoidCallback onTap) =>
-      Pill(label, size: 13, background: on ? C.navy : C.bg, foreground: on ? C.white : C.ink, onTap: onTap);
-
-  Widget _chips(List<Widget> chips) => Row(children: [
-        for (final (i, chip) in chips.indexed) ...[if (i > 0) const SizedBox(width: 6), Expanded(child: chip)],
-      ]);
-
-  Widget _row(String label, String value, VoidCallback onTap, {VoidCallback? onClear}) => Row(children: [
-        Expanded(child: Text(label, style: ts(15, weight: FontWeight.w700, color: C.ink))),
-        if (onClear != null)
-          IconButton(
-              tooltip: 'شيل $label',
-              onPressed: onClear,
-              icon: const Icon(Icons.close_rounded, size: 18, color: C.muted)),
-        Pill(value, size: 15, onTap: onTap),
-      ]);
-
-  @override
-  Widget build(BuildContext context) {
-    final plan = controller.shift;
-    final next = plan.next(DateTime.now());
-    final evening = plan.evening;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _SwitchRow(
-        icon: Icons.alarm_rounded,
-        title: 'منبّه الدوام',
-        subtitle: 'بيرن قبل الدوام، حتى والتطبيق مسكر',
-        value: plan.on,
-        onChanged: (v) => _set(context, plan.copyWith(on: v)),
-      ),
-      if (plan.on) ...[
-        const Divider(color: C.line),
-        if (controller.home?.reportMin != null)
-          _row('الحضور (من المسؤول)', clockMinutes(plan.morning), () => toast(context, 'هالوقت المسؤول بغيّره'))
-        else
-          _row('دوام الصبح', clockMinutes(plan.morning), () async {
-            final t = await _pick(context, plan.morning);
-            if (t != null && context.mounted) await _set(context, plan.copyWith(morning: t));
-          }),
-        const SizedBox(height: 8),
-        _row('دوام المسا', evening == null ? 'ضيف' : clockMinutes(evening), () async {
-          final t = await _pick(context, evening ?? 15 * 60);
-          if (t != null && context.mounted) await _set(context, plan.copyWith(evening: () => t));
-        }, onClear: evening == null ? null : () => _set(context, plan.copyWith(evening: () => null))),
-        const SizedBox(height: 12),
-        Text('أيام الدوام', style: ts(13, weight: FontWeight.w700, color: C.muted)),
-        const SizedBox(height: 6),
-        _chips([
-          for (final (day, name) in _days.take(4))
-            _chip(name, plan.days.contains(day), () => _set(context, _toggle(plan, day))),
-        ]),
-        const SizedBox(height: 6),
-        _chips([
-          for (final (day, name) in _days.skip(4))
-            _chip(name, plan.days.contains(day), () => _set(context, _toggle(plan, day))),
-        ]),
-        const SizedBox(height: 12),
-        Text('يرن قبل الدوام بـ', style: ts(13, weight: FontWeight.w700, color: C.muted)),
-        const SizedBox(height: 6),
-        _chips([
-          for (final lead in const [15, 30, 60])
-            _chip(lead == 60 ? 'ساعة' : '$lead دقيقة', plan.lead == lead, () => _set(context, plan.copyWith(lead: lead))),
-        ]),
-        const SizedBox(height: 8),
-        Text(next == null ? 'اختار يوم واحد على الأقل' : 'المنبّه الجاي: ${dayName(next)}، ${clock(next)}',
-            textAlign: TextAlign.center, style: ts(13, weight: FontWeight.w800, color: C.green)),
+        ],
+        Center(child: LinkText('حدّث القائمة', onTap: () => unawaited(controller.refreshSms()))),
       ],
     ]);
   }
 }
+

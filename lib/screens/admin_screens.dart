@@ -12,7 +12,9 @@ import '../backend/backend.dart';
 import '../core/arabic.dart';
 import '../core/phone.dart';
 import '../core/smart.dart';
+import '../core/direction.dart';
 import '../core/sms_text.dart';
+import 'sms_numbers.dart';
 import '../driver/location_source.dart';
 import '../models.dart';
 import '../theme.dart';
@@ -170,6 +172,7 @@ class _AdminShellState extends State<AdminShell> {
                       2 => ReportsScreen(state: state),
                       _ => SmsTextsScreen(
                           state: state,
+                          data: data,
                           start: data.smsStart,
                           broken: data.smsBroken,
                           contact: data.contactPhone,
@@ -223,15 +226,18 @@ class _AdminShellState extends State<AdminShell> {
     for (final d in data.drivers) {
       final line = data.lines.where((l) => l.id == d.lineId).firstOrNull;
       if (line == null || line.stations.isEmpty) continue;
-      final first = line.stations.first;
-      final leave = first.depart ?? first.arrive;
       if (!d.onRoad) {
-        if (leave != null && minute > leave + kLateMinutes && minute - leave <= 90 && !_today(d.lastStart)) {
+        final dir = dirAt(line.stations, minute);
+        final first = routeFor(line.stations, dir).first;
+        final leave = first.depart ?? first.arrive;
+        // «بدأ» يعني بدأ رحلة هالاتجاه اليوم.
+        final started = _today(d.lastStart) && dirOfTime(line.stations, d.lastStart!.toLocal()) == dir;
+        if (leave != null && minute > leave + kLateMinutes && minute - leave <= 90 && !started) {
           out.add(('${d.name} ما بدأ، وموعده ${clockMinutes(leave).split(' ').first}', true));
         }
         continue;
       }
-      final station = line.stations.where((s) => s.id == d.lastStationId).firstOrNull;
+      final station = routeFor(line.stations, d.lastDir).where((s) => s.id == d.lastStationId).firstOrNull;
       final late = station == null || d.lastAt == null ? null : lateMinutes(station, d.lastAt!);
       if (late != null && late >= kLateMinutes) out.add(('${d.name} ${lateText(late)}', false));
     }
@@ -280,7 +286,10 @@ class _AdminShellState extends State<AdminShell> {
 
   Widget _driverCard(AdminOverview data, AdminDriver d) {
     final line = data.lines.where((l) => l.id == d.lineId).firstOrNull;
-    final report = line?.reportMin;
+    final duty = [
+      if (line?.reportMin != null) 'الصبح ${clockMinutes(line!.reportMin!).split(' ').first}',
+      if (line?.reportBackMin != null) 'المسا ${clockMinutes(line!.reportBackMin!).split(' ').first}',
+    ].join('، ');
     final (status, fg, bg) = d.onRoad
         ? ('بالطريق', C.green, C.greenSoft)
         : _today(d.lastStart)
@@ -336,7 +345,7 @@ class _AdminShellState extends State<AdminShell> {
           padding: const EdgeInsets.only(top: 8, left: 6, bottom: 4),
           child: Row(children: [
             Expanded(
-              child: Text(report == null ? 'دوامه: ما تحدد' : 'دوامه ${clockMinutes(report).split(' ').first}',
+              child: Text(duty.isEmpty ? 'دوامه: ما تحدد' : 'دوامه $duty',
                   style: ts(14, weight: FontWeight.w700, color: C.muted)),
             ),
             Text(d.presentAt == null ? 'لسا ما سجّل حضور' : 'حضر ${clock(d.presentAt!, period: false)}',
@@ -376,11 +385,15 @@ class _AdminShellState extends State<AdminShell> {
     );
   }
 
-  Future<void> _setReport(AdminLine line) async {
-    final at = line.reportMin ?? 6 * 60 + 30;
+  Future<void> _setReport(AdminLine line, TripDir dir) async {
+    final back = dir == TripDir.back;
+    final at = (back ? line.reportBackMin : line.reportMin) ?? (back ? 14 * 60 + 45 : 6 * 60 + 30);
     final t = await showTimePicker(context: context, initialTime: TimeOfDay(hour: at ~/ 60, minute: at % 60));
     if (t == null) return;
-    await _change(() => state.backend.adminSetLineReport(_token, line.id, t.hour * 60 + t.minute));
+    final minutes = t.hour * 60 + t.minute;
+    await _change(() => back
+        ? state.backend.adminSetLineReportBack(_token, line.id, minutes)
+        : state.backend.adminSetLineReport(_token, line.id, minutes));
   }
 
   /// السحب: السيرفر بيبدّل محطة بمحطة، فبنكررها.
@@ -424,10 +437,21 @@ class _AdminShellState extends State<AdminShell> {
       if (line != null)
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 16, 0),
-          child: Row(children: [
-            Expanded(child: Text('وقت حضور السواق', style: ts(14, weight: FontWeight.w800, color: C.ink))),
-            Pill(line.reportMin == null ? 'حدّده' : clockMinutes(line.reportMin!),
-                background: C.white, size: 14, onTap: () => _setReport(line)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('وقت حضور السواق', style: ts(14, weight: FontWeight.w800, color: C.ink)),
+            const SizedBox(height: 4),
+            Row(children: [
+              for (final (dir, label, at) in [
+                (TripDir.go, 'الصبح', line.reportMin),
+                (TripDir.back, 'المسا', line.reportBackMin),
+              ]) ...[
+                if (dir == TripDir.back) const SizedBox(width: 8),
+                Expanded(
+                  child: Pill(at == null ? '$label: حدّده' : '$label ${clockMinutes(at)}',
+                      background: C.white, size: 14, onTap: () => _setReport(line, dir)),
+                ),
+              ],
+            ]),
           ]),
         ),
       if (stations.isNotEmpty)
@@ -483,7 +507,9 @@ class _AdminShellState extends State<AdminShell> {
               Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(16, weight: FontWeight.w800, color: C.ink)),
               if (end) Text('مقر العمل', style: ts(13, weight: FontWeight.w800, color: C.green)),
               if (scheduleText(s.arrive, s.depart) case final times?)
-                FittedBox(fit: BoxFit.scaleDown, child: Text(times, style: ts(13, color: C.muted))),
+                FittedBox(fit: BoxFit.scaleDown, child: Text('الصبح: $times', style: ts(13, color: C.muted))),
+              if (scheduleText(s.backArrive, s.backDepart) case final times?)
+                FittedBox(fit: BoxFit.scaleDown, child: Text('الرجعة: $times', style: ts(13, color: C.muted))),
             ]),
           ),
           action(Icons.edit_outlined, 'عدّل ${s.name}', () => _addStation(_line!, s)),
@@ -721,24 +747,19 @@ class _AddStationScreenState extends State<AddStationScreen> {
 
   late int? _arrive = widget.station?.arrive;
   late int? _depart = widget.station?.depart;
+  late int? _backArrive = widget.station?.backArrive;
+  late int? _backDepart = widget.station?.backDepart;
 
-  Future<void> _pickTime(bool arrive) async {
-    final now = (arrive ? _arrive : _depart) ?? _arrive ?? 7 * 60;
+  Future<void> _pickTime(int? current, int fallback, ValueChanged<int> set) async {
+    final now = current ?? fallback;
     final t = await showTimePicker(context: context, initialTime: TimeOfDay(hour: now ~/ 60, minute: now % 60));
     if (t == null || !mounted) return;
-    setState(() {
-      final minutes = t.hour * 60 + t.minute;
-      if (arrive) {
-        _arrive = minutes;
-      } else {
-        _depart = minutes;
-      }
-    });
+    setState(() => set(t.hour * 60 + t.minute));
   }
 
-  Widget _timeTag(String label, int? value, bool arrive) => Expanded(
+  Widget _timeTag(String label, int? value, VoidCallback onTap) => Expanded(
         child: Btn(value == null ? label : '$label ${clockMinutes(value)}',
-            kind: value == null ? Kind.ghost : Kind.soft, height: 44, size: 13, onTap: () => _pickTime(arrive)),
+            kind: value == null ? Kind.ghost : Kind.soft, height: 44, size: 13, onTap: onTap),
       );
 
   final _client = tileClient();
@@ -858,10 +879,13 @@ class _AddStationScreenState extends State<AddStationScreen> {
       } else {
         await backend.adminUpdateStation(token, station.id, _name.text.trim(), _point.latitude, _point.longitude);
       }
-      if (_arrive == station?.arrive && _depart == station?.depart) return;
+      final go = _arrive != station?.arrive || _depart != station?.depart;
+      final back = _backArrive != station?.backArrive || _backDepart != station?.backDepart;
+      if (!go && !back) return;
       // المحطة الجديدة بتنضاف آخر الخط.
       id ??= (await backend.adminOverview(token)).lines.firstWhere((l) => l.id == widget.line.id).stations.last.id;
-      await backend.adminSetStationTimes(token, id, _arrive, _depart);
+      if (go) await backend.adminSetStationTimes(token, id, _arrive, _depart);
+      if (back) await backend.adminSetStationBackTimes(token, id, _backArrive, _backDepart);
     });
     if (!mounted) return;
     setState(() => _busy = false);
@@ -973,10 +997,18 @@ class _AddStationScreenState extends State<AddStationScreen> {
               const SizedBox(height: 10),
               Labeled('اسم المحطة', TextField(key: const Key('station-name'), controller: _name)),
               const SizedBox(height: 8),
+              Text('الصبح (للشغل)', style: ts(13, weight: FontWeight.w700, color: C.muted)),
               Row(children: [
-                _timeTag('موعد الوصول', _arrive, true),
+                _timeTag('يوصل', _arrive, () => _pickTime(_arrive, 7 * 60, (m) => _arrive = m)),
                 const SizedBox(width: 8),
-                _timeTag('موعد الانطلاق', _depart, false),
+                _timeTag('يطلع', _depart, () => _pickTime(_depart, _arrive ?? 7 * 60, (m) => _depart = m)),
+              ]),
+              const SizedBox(height: 4),
+              Text('المسا (رجعة)', style: ts(13, weight: FontWeight.w700, color: C.muted)),
+              Row(children: [
+                _timeTag('يوصل', _backArrive, () => _pickTime(_backArrive, 15 * 60, (m) => _backArrive = m)),
+                const SizedBox(width: 8),
+                _timeTag('يطلع', _backDepart, () => _pickTime(_backDepart, _backArrive ?? 15 * 60, (m) => _backDepart = m)),
               ]),
               const SizedBox(height: 10),
               Btn(_locating ? 'عم ناخد الموقع...' : 'أنا واقف عند المحطة، خذ مكاني',
@@ -994,9 +1026,10 @@ class _AddStationScreenState extends State<AddStationScreen> {
 /// نصوص رسائل SMS لكل السواقين، ورقم التواصل وقت العطل.
 class SmsTextsScreen extends StatefulWidget {
   const SmsTextsScreen(
-      {super.key, required this.state, required this.start, required this.broken, this.contact, this.onSaved});
+      {super.key, required this.state, required this.data, required this.start, required this.broken, this.contact, this.onSaved});
 
   final AppState state;
+  final AdminOverview data;
   final String start;
   final String broken;
   final String? contact;
@@ -1071,11 +1104,17 @@ class _SmsTextsScreenState extends State<SmsTextsScreen> {
 
   @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const AppHeader('نصوص الرسائل', logo: true),
+        const AppHeader('الرسائل', logo: true),
         Expanded(
           child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), children: [
-            Text('بتنبعت من شريحة السواق للموظفين اللي طلبوها', style: ts(14, color: C.muted)),
-            const SizedBox(height: 12),
+            Text('أرقام الموظفين', style: ts(16, weight: FontWeight.w800, color: C.ink)),
+            const SizedBox(height: 4),
+            Text('بتوصلهم رسائل من شريحة السواق. السواق بيختار لمين ومتى', style: ts(13, color: C.muted)),
+            const SizedBox(height: 8),
+            SmsNumbersSummary(state: widget.state, data: widget.data),
+            const SizedBox(height: 18),
+            Text('نصوص الرسائل', style: ts(16, weight: FontWeight.w800, color: C.ink)),
+            const SizedBox(height: 10),
             _field('لما ينطلق الباص', const Key('sms-start'), _start, kSmsStartDefault),
             const SizedBox(height: 14),
             _field('لما الباص يخرب', const Key('sms-broken'), _broken, kSmsBrokenDefault),

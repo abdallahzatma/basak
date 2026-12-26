@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../core/smart.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets/kit.dart';
@@ -12,9 +11,8 @@ class PickStopView extends StatelessWidget {
     super.key,
     required this.stations,
     required this.selected,
-    required this.walk,
+    required this.walkPicker,
     required this.onPick,
-    required this.onWalk,
     required this.onDone,
     required this.onSkip,
     this.skipLabel = 'تخطّي',
@@ -24,9 +22,8 @@ class PickStopView extends StatelessWidget {
 
   final List<Station> stations;
   final String? selected;
-  final int walk;
+  final Widget walkPicker;
   final ValueChanged<String> onPick;
-  final ValueChanged<int> onWalk;
   final VoidCallback onDone;
   final VoidCallback onSkip;
   final String skipLabel;
@@ -57,17 +54,7 @@ class PickStopView extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
-          Panel(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('قديش المشي من البيت لمحطتك؟', style: ts(16, weight: FontWeight.w800, color: C.ink)),
-              const SizedBox(height: 10),
-              Segmented<int>(
-                options: [for (final m in kWalkOptions) (m, '$m د', null)],
-                value: walk,
-                onChanged: onWalk,
-              ),
-            ]),
-          ),
+          Panel(child: walkPicker),
           const SizedBox(height: 8),
           Text('مرة وحدة، وبعدها بنقلك متى تطلع', textAlign: TextAlign.center, style: ts(14, color: C.muted)),
         ],

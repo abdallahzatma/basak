@@ -23,7 +23,8 @@ abstract class DeviceGuard {
   Future<LocationIssue?> locationIssue();
 
   /// بيثبّت منبّه الدوام بأندرويد. قائمة أوقات فاضية بتلغيه.
-  Future<void> setShiftAlarm(List<int> times, List<int> days, int lead);
+  /// [kind]: 'driver' منبّه الدوام، 'rider' تذكير الموظف بالباص.
+  Future<void> setShiftAlarm(List<int> times, List<int> days, int lead, {String kind = 'driver'});
 
   /// إذن الإشعارات، عشان المنبّه يبين.
   Future<bool> askNotifications();
@@ -72,7 +73,7 @@ class AlwaysOnGuard implements DeviceGuard {
   @override
   Future<void> fixLocation(LocationIssue issue) async {}
   @override
-  Future<void> setShiftAlarm(List<int> times, List<int> days, int lead) async {}
+  Future<void> setShiftAlarm(List<int> times, List<int> days, int lead, {String kind = 'driver'}) async {}
   @override
   Future<bool> askNotifications() async => true;
   @override
@@ -128,8 +129,8 @@ class AndroidGuard implements DeviceGuard {
   Future<void> openDataSettings() => _call('openDataSettings');
 
   @override
-  Future<void> setShiftAlarm(List<int> times, List<int> days, int lead) =>
-      _call('shiftAlarm', {'times': times, 'days': days, 'lead': lead});
+  Future<void> setShiftAlarm(List<int> times, List<int> days, int lead, {String kind = 'driver'}) =>
+      _call('shiftAlarm', {'times': times, 'days': days, 'lead': lead, 'kind': kind});
 
   @override
   Future<bool> askNotifications() async => (await ph.Permission.notification.request()).isGranted;

@@ -15,6 +15,13 @@ String smsStartText(String base, DateTime at) {
   return smsSegments(timed) == smsSegments(base) ? timed : base;
 }
 
+/// «محطة محطة»: الباص طلع من المحطة اللي قبل الموظف. دايماً رسالة وحدة.
+String smsNextText(String station) {
+  String text(String name) => 'باصك: الباص طلع من $name، محطتك بعدها.';
+  final room = 70 - text('').length;
+  return text(station.length <= room ? station : '${station.substring(0, room - 1).trim()}…');
+}
+
 /// أطول نص بنقبله.
 const kSmsMaxLength = 200;
 
