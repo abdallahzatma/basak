@@ -3,9 +3,10 @@ import 'package:basak/backend/demo_backend.dart';
 import 'package:basak/core/arabic.dart';
 import 'package:basak/core/station_detector.dart';
 import 'package:basak/core/eta.dart';
+import 'package:basak/core/report.dart';
+import 'package:basak/core/sms_text.dart';
 import 'package:basak/driver/device_guard.dart';
 import 'package:basak/driver/location_source.dart';
-import 'package:basak/driver/sms_outbox.dart';
 import 'package:basak/driver/trip_controller.dart';
 import 'package:basak/models.dart';
 import 'package:basak/rider_controller.dart';
@@ -135,7 +136,66 @@ void main() {
   });
 
   group('sms', () {
-    test('the text fits one Arabic segment', () => expect(kSmsStarted.length, lessThanOrEqualTo(70)));
+    test('default texts fit one Arabic segment, longer ones count more', () {
+      expect(smsSegments(kSmsStartDefault), 1);
+      expect(smsSegments(kSmsBrokenDefault), 1);
+      expect(smsSegments('ا' * 70), 1);
+      expect(smsSegments('ا' * 71), 2);
+      expect(smsSegments('a' * 160), 1);
+    });
+
+    test('bus broke down: admin text, one message each, offline report reaches riders later', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final backend = DemoBackend(prefs);
+      await backend.adminSetSms('admin', '', 'الباص معطل اليوم');
+      final home = await backend.driverHome('driver:d1');
+      expect(home.smsStart, kSmsStartDefault);
+      expect(home.smsBroken, 'الباص معطل اليوم');
+      final link = await backend.riderJoin(home.employeeCode);
+      await backend.riderSmsSet(link.token, '0599000001', home.stations[1].id);
+      final guard = FakeGuard();
+      TripController make() => TripController(
+          backend: backend,
+          prefs: prefs,
+          token: 'driver:d1',
+          sourceFor: (_) => NoLocation(),
+          guard: () => guard,
+          smsGap: Duration.zero);
+      final c = make();
+      await c.load();
+      await c.setSmsOn(true);
+      await c.start();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      backend.offline = true;
+      await c.reportBreakdown();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(c.running, isFalse);
+      expect(c.brokenPending, isTrue);
+      expect(guard.sent.map((m) => m.$2), [kSmsStartDefault, 'الباص معطل اليوم']);
+      // كبسة تانية بنفس اليوم ما بتعيد الرسالة.
+      await c.reportBreakdown();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(guard.sent.length, 2);
+
+      backend.offline = false;
+      c.dispose();
+      final again = make();
+      await again.load();
+      expect(again.brokenPending, isFalse);
+      final rider = RiderController(backend: backend, prefs: prefs, link: link);
+      await rider.refresh();
+      expect(rider.phase, RiderPhase.broken);
+      expect(rider.snapshot!.brokenText, 'الباص معطل اليوم');
+      // رحلة جديدة بتلغي العطل.
+      await again.start();
+      await again.flush();
+      await rider.refresh();
+      expect(rider.phase, RiderPhase.live);
+      await again.end();
+      again.dispose();
+      rider.dispose();
+    });
 
     test('one message per employee per trip, at departure only, not repeated after a restart', () async {
       SharedPreferences.setMockInitialValues({});
@@ -168,6 +228,7 @@ void main() {
       await c.sms.pump();
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(guard.sent.map((m) => m.$1), ['0599000001', '0599000002']);
+      expect(guard.sent.first.$2, kSmsStartDefault);
 
       // المحطات ما بتبعت رسائل، حتى بدون نت.
       backend.offline = true;
@@ -228,6 +289,48 @@ void main() {
     expect(backend.notified, 2);
     await c.end();
     c.dispose();
+  });
+
+  group('reports', () {
+    ReportTrip trip(int day, int minute) {
+      final start = DateTime(2026, 12, day, 7, minute);
+      return ReportTrip(driver: 's', line: 'l', startedAt: start, stops: [
+        (name: 'أ', at: start),
+        (name: 'ب', at: start.add(const Duration(minutes: 10))),
+      ]);
+    }
+
+    test('usual time per station, late days, average duration, csv', () {
+      final empty = ReportTrip(driver: 's', line: 'l', startedAt: DateTime(2026, 12, 5, 9), stops: const []);
+      final stats = lineStats([trip(1, 0), trip(2, 1), trip(3, 20), empty]).single;
+      expect(stats.trips, 3);
+      expect(stats.average, const Duration(minutes: 10));
+      expect(stats.stations.map((s) => s.name), ['أ', 'ب']);
+      expect(stats.stations.first.usualMinute, 7 * 60 + 1);
+      expect(stats.stations.first.late, 1);
+      final csv = reportCsv(AdminReport(trips: [trip(1, 0)], breakdowns: [(driver: 's', at: DateTime(2026, 12, 2, 6))]));
+      expect(csv.split('\n'), hasLength(5));
+      expect(csv, contains('2026-12-01,s,l,ب,07:10'));
+    });
+
+    test('a trip and a breakdown show in the month report', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final backend = DemoBackend(prefs);
+      final c = TripController(backend: backend, prefs: prefs, token: 'driver:d1', sourceFor: (_) => NoLocation());
+      await c.load();
+      await c.start();
+      final s = c.trip!.stations;
+      await c.onFix(Fix(s[0].lat, s[0].lng, 5, DateTime.now()));
+      await c.end();
+      await c.flush();
+      await backend.driverBreakdown('driver:d1', Duration.zero);
+      final now = DateTime.now();
+      final r = await backend.adminReport('admin', DateTime(now.year, now.month), DateTime(now.year, now.month + 1, 0));
+      expect(r.trips.single.stops.single.name, s[0].name);
+      expect(r.breakdowns, hasLength(1));
+      c.dispose();
+    });
   });
 
   test('arabic helpers', () {

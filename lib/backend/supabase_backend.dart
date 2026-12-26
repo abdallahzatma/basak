@@ -137,8 +137,22 @@ class SupabaseBackend implements Backend {
       _rpc('driver_sync', {'p_token': token, 'p_batch': batch.toJson()});
 
   @override
+  Future<void> driverBreakdown(String token, Duration ago) =>
+      _rpc('driver_breakdown', {'p_token': token, 'p_ago_ms': ago.inMilliseconds});
+
+  @override
   Future<AdminOverview> adminOverview(String token) async =>
       AdminOverview.fromJson(await _map('admin_overview', {'p_token': token}));
+
+  @override
+  Future<AdminReport> adminReport(String token, DateTime from, DateTime to) async {
+    String day(DateTime d) => d.toIso8601String().substring(0, 10);
+    return AdminReport.fromJson(await _map('admin_report', {'p_token': token, 'p_from': day(from), 'p_to': day(to)}));
+  }
+
+  @override
+  Future<void> adminSetSms(String token, String start, String broken) =>
+      _rpc('admin_set_sms', {'p_token': token, 'p_start': start, 'p_broken': broken});
 
   @override
   Future<void> adminAddLine(String token, String name) => _rpc('admin_add_line', {'p_token': token, 'p_name': name});

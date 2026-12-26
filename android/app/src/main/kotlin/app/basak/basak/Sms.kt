@@ -13,16 +13,24 @@ import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import io.flutter.plugin.common.MethodChannel
 
-// One SMS from the driver's own SIM. Answers true once the radio accepted it.
+// One text from the driver's own SIM. Answers true once the radio accepted it.
 object Sms {
     private const val SENT = "app.basak.basak.SMS_SENT"
-    private val waiting = HashMap<Int, MethodChannel.Result>()
+    private val waiting = HashMap<Int, Pending>()
     private var nextId = 0
     private var registered = false
 
+    // A long text goes as several parts; it counts as sent when all of them did.
+    private class Pending(val result: MethodChannel.Result, var parts: Int, var ok: Boolean = true)
+
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            waiting.remove(intent.getIntExtra("id", -1))?.success(resultCode == Activity.RESULT_OK)
+            val id = intent.getIntExtra("id", -1)
+            val pending = waiting[id] ?: return
+            if (resultCode != Activity.RESULT_OK) pending.ok = false
+            if (--pending.parts > 0) return
+            waiting.remove(id)
+            pending.result.success(pending.ok)
         }
     }
 
@@ -33,15 +41,25 @@ object Sms {
         }
         register(context)
         val id = ++nextId
-        val sent = PendingIntent.getBroadcast(
-            context,
-            id,
-            Intent(SENT).setPackage(context.packageName).putExtra("id", id),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT,
+        val manager = manager(context)
+        val parts = manager.divideMessage(text)
+        val sent = ArrayList(
+            parts.indices.map { i ->
+                PendingIntent.getBroadcast(
+                    context,
+                    id * 10 + i,
+                    Intent(SENT).setPackage(context.packageName).putExtra("id", id),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT,
+                )
+            },
         )
-        waiting[id] = result
+        waiting[id] = Pending(result, parts.size)
         try {
-            manager(context).sendTextMessage(phone, null, text, sent, null)
+            if (parts.size == 1) {
+                manager.sendTextMessage(phone, null, text, sent[0], null)
+            } else {
+                manager.sendMultipartTextMessage(phone, null, parts, sent, null)
+            }
         } catch (e: Exception) {
             waiting.remove(id)
             throw e

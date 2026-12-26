@@ -12,12 +12,14 @@ import '../app_state.dart';
 import '../art/scenes.dart';
 import '../backend/backend.dart';
 import '../core/arabic.dart';
+import '../core/sms_text.dart';
 import '../driver/location_source.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/kit.dart';
 import 'pick_stop.dart';
+import 'reports_screen.dart';
 
 /// بينفذ طلب للسيرفر وبيعرض رسالة إذا فشل.
 Future<bool> _run(BuildContext context, AppState state, Future<void> Function() action) async {
@@ -193,8 +195,16 @@ class _AdminShellState extends State<AdminShell> {
           child: SafeArea(
             bottom: false,
             child: Column(children: [
-              PageHeader('السواقين',
-                  trailing: Tag('المحطات', background: C.bg, size: 14, onTap: () => setState(() => _tab = 1))),
+              const PageHeader('السواقين'),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                child: Wrap(spacing: 8, runSpacing: 6, children: [
+                  Tag('المحطات', background: C.bg, size: 14, onTap: () => setState(() => _tab = 1)),
+                  Tag('التقارير', background: C.bg, size: 14, onTap: () => Navigator.of(context)
+                      .push(MaterialPageRoute<void>(builder: (_) => ReportsScreen(state: state)))),
+                  Tag('نصوص الرسائل', background: C.bg, size: 14, onTap: () => _editSms(data)),
+                ]),
+              ),
               Expanded(
                 child: RefreshIndicator(
                   onRefresh: _load,
@@ -227,6 +237,12 @@ class _AdminShellState extends State<AdminShell> {
     );
   }
 
+  Future<void> _editSms(AdminOverview data) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => SmsTextsScreen(state: state, start: data.smsStart, broken: data.smsBroken)));
+    if (mounted) await _load();
+  }
+
   Widget _driverCard(AdminDriver d) => Container(
         padding: const EdgeInsetsDirectional.fromSTEB(10, 10, 4, 10),
         decoration: BoxDecoration(color: C.bg, borderRadius: BorderRadius.circular(14)),
@@ -251,7 +267,7 @@ class _AdminShellState extends State<AdminShell> {
             tooltip: 'احذف ${d.name}',
             icon: const Icon(Icons.delete_outline_rounded, color: C.muted, size: 21),
             onPressed: () async {
-              if (await _confirm(context, 'تحذف ${d.name}؟', 'احذف')) {
+              if (await _confirm(context, 'تحذف ${d.name}؟ ورح ينمسح سجل رحلاته من التقارير.', 'احذف')) {
                 await _change(() => state.backend.adminDeleteDriver(_token, d.id));
               }
             },
@@ -635,4 +651,80 @@ class _AddStationScreenState extends State<AddStationScreen> {
       ),
     );
   }
+}
+
+/// نصوص رسائل SMS لكل السواقين، مع عدّاد الأحرف.
+class SmsTextsScreen extends StatefulWidget {
+  const SmsTextsScreen({super.key, required this.state, required this.start, required this.broken});
+
+  final AppState state;
+  final String start;
+  final String broken;
+
+  @override
+  State<SmsTextsScreen> createState() => _SmsTextsScreenState();
+}
+
+class _SmsTextsScreenState extends State<SmsTextsScreen> {
+  late final _start = TextEditingController(text: widget.start);
+  late final _broken = TextEditingController(text: widget.broken);
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _start.dispose();
+    _broken.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() => _busy = true);
+    final navigator = Navigator.of(context);
+    final ok = await _run(context, widget.state,
+        () => widget.state.backend.adminSetSms(widget.state.staff!.token, _start.text, _broken.text));
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (ok) navigator.pop();
+  }
+
+  Widget _field(String label, Key key, TextEditingController c, String fallback) {
+    final text = c.text.trim().isEmpty ? fallback : c.text.trim();
+    final parts = smsSegments(text);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Labeled(
+        label,
+        TextField(
+          key: key,
+          controller: c,
+          minLines: 2,
+          maxLines: 4,
+          style: ts(16, weight: FontWeight.w500, color: C.navy),
+          inputFormatters: [LengthLimitingTextInputFormatter(kSmsMaxLength)],
+          decoration: InputDecoration(hintText: fallback),
+          onChanged: (_) => setState(() {}),
+        ),
+      ),
+      const SizedBox(height: 4),
+      Text(
+        parts == 1 ? '${text.length} حرف: رسالة وحدة' : '${text.length} حرف: بتنحسب $parts رسائل لكل موظف',
+        style: ts(13, weight: FontWeight.w700, color: parts == 1 ? C.muted : C.coralDark),
+      ),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) => ArtPage(
+        header: PageHeader('نصوص الرسائل', onBack: () => Navigator.pop(context)),
+        footer: false,
+        children: [
+          _field('لما ينطلق الباص', const Key('sms-start'), _start, kSmsStartDefault),
+          const SizedBox(height: 18),
+          _field('لما الباص يخرب', const Key('sms-broken'), _broken, kSmsBrokenDefault),
+          const SizedBox(height: 12),
+          Text('الرسالة العربية الواحدة 70 حرف. إذا فضّيت الخانة برجع النص الأصلي.', style: ts(13, color: C.muted)),
+          const Spacer(),
+          const SizedBox(height: 16),
+          BigButton(_busy ? 'لحظة...' : 'احفظ', color: C.navy, textColor: C.white, onTap: _busy ? null : _save),
+        ],
+      );
 }

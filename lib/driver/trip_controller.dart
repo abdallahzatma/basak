@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../backend/backend.dart';
 import '../config.dart';
+import '../core/sms_text.dart';
 import '../core/station_detector.dart';
 import '../models.dart';
 import 'device_guard.dart';
@@ -192,6 +193,60 @@ class TripController extends ChangeNotifier {
     _notify();
   }
 
+  // ---------- الباص خربان ----------
+
+  String get _brokenKey => 'broken_at:$owner';
+  String get _brokenPendingKey => 'broken_pending:$owner';
+
+  /// متى بلّغ السواق اليوم إنه الباص خربان، أو null.
+  DateTime? get brokenAt {
+    final at = DateTime.tryParse(prefs.getString(_brokenKey) ?? '');
+    final now = _now();
+    return at != null && at.year == now.year && at.month == now.month && at.day == now.day ? at : null;
+  }
+
+  /// ما وصل السيرفر لسا.
+  bool get brokenPending => prefs.getBool(_brokenPendingKey) ?? false;
+
+  Timer? _brokenRetry;
+
+  /// الباص خربان: بتنتهي الرحلة، وكل مشترك بتوصله رسالة، وبيبين بالتطبيق.
+  Future<void> reportBreakdown() async {
+    final at = brokenAt ?? _now();
+    await prefs.setString(_brokenKey, at.toIso8601String());
+    await prefs.setBool(_brokenPendingKey, true);
+    _notify();
+    await end();
+    // بنجيب آخر قائمة ونص إذا النت بيسمح، وإلا المحفوظين.
+    await Future.wait([refreshHome(), if (smsOn) refreshSms()])
+        .timeout(const Duration(seconds: 4), onTimeout: () => const []);
+    if (smsOn) {
+      sms.newTrip('broken:${at.year}-${at.month}-${at.day}');
+      sms.send(smsSubs, home?.smsBroken ?? kSmsBrokenDefault, life: const Duration(hours: 3));
+    }
+    await _sendBreakdown();
+    _notify();
+  }
+
+  Future<void> _sendBreakdown() async {
+    _brokenRetry?.cancel();
+    final at = brokenAt;
+    if (at == null || !brokenPending) return;
+    try {
+      await backend.driverBreakdown(token, _now().difference(at));
+      await prefs.setBool(_brokenPendingKey, false);
+      online = true;
+    } on NetworkException {
+      online = false;
+      if (!_disposed) _brokenRetry = Timer(const Duration(seconds: kRetrySeconds), _sendBreakdown);
+    } on AuthException {
+      expired = true;
+    } on BackendException catch (e) {
+      error = e.message;
+    }
+    _notify();
+  }
+
   Future<void> removeSmsSub(String phone) async {
     await backend.driverSmsRemove(token, phone);
     await refreshSms();
@@ -237,6 +292,9 @@ class TripController extends ChangeNotifier {
     await refreshHome();
     if (trip != null || queue.isNotEmpty) await flush();
     if (trip == null && queue.isNotEmpty) _startTimer();
+    // رسائل ما خلصت، أو بلاغ عطل ما وصل.
+    unawaited(sms.pump());
+    await _sendBreakdown();
   }
 
   Future<void> refreshHome() async {
@@ -278,7 +336,7 @@ class TripController extends ChangeNotifier {
       trip = LocalTrip(id: const Uuid().v4(), startedAt: _now(), stations: List.of(h.stations));
       await _save();
       sms.newTrip(trip!.id);
-      if (smsOn) sms.started(smsSubs);
+      if (smsOn) sms.send(smsSubs, h.smsStart);
       _listen(source);
       _startTimer();
       _startWatch();
@@ -469,6 +527,7 @@ class TripController extends ChangeNotifier {
     _watch?.cancel();
     _sub?.cancel();
     sms.stop();
+    _brokenRetry?.cancel();
     super.dispose();
   }
 }

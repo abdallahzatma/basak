@@ -153,12 +153,63 @@ class _StartView extends StatelessWidget {
               const SizedBox(height: 4),
               Text('كبسة وحدة، وبعدها ما تلمس الموبايل وإنت سايق',
                   textAlign: TextAlign.center, style: ts(13, color: C.muted)),
+              const SizedBox(height: 8),
+              if (controller.brokenAt != null)
+                _BrokenNote(controller: controller)
+              else
+                Center(child: TextLink('الباص خربان', color: C.coralDark, onTap: () => _confirmBreakdown(context, controller))),
             ]),
           ),
         ),
       ),
     ]);
   }
+}
+
+/// خطوة تأكيد: الرسائل ما بترجع بعد ما تنبعت.
+Future<void> _confirmBreakdown(BuildContext context, TripController controller) async {
+  final count = controller.smsOn ? controller.smsSubs.length : 0;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text('الباص خربان؟', style: ts(20, weight: FontWeight.w800, color: C.navy)),
+      content: Text(
+          '${controller.running ? 'الرحلة رح تنتهي، و' : ''}الموظفين رح يشوفوا «ما في مواصلات اليوم».\n'
+          '${controller.smsOn ? 'رح تنبعت رسالة من شريحتك لـ$count موظف.' : 'رسائل SMS مطفية، فما رح تنبعت رسائل.'}',
+          style: ts(15)),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('لا')),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: C.coral),
+          onPressed: () => Navigator.pop(context, true),
+          child: Text('بلّغ الموظفين', style: ts(15, weight: FontWeight.w800, color: C.white)),
+        ),
+      ],
+    ),
+  );
+  if (ok == true) await controller.reportBreakdown();
+}
+
+class _BrokenNote extends StatelessWidget {
+  const _BrokenNote({required this.controller});
+
+  final TripController controller;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: C.rose, borderRadius: BorderRadius.circular(14)),
+        child: Text(
+          [
+            'بلّغت إنه الباص خربان الساعة ${clock(controller.brokenAt!)}.',
+            if (controller.brokenPending) 'بيوصل التطبيق لما يرجع النت.',
+            if (controller.smsOn)
+              'رسائل: انبعت ${controller.sms.sentCount}${controller.sms.waiting > 0 ? '، وباقي ${controller.sms.waiting}' : ''}.',
+          ].join(' '),
+          textAlign: TextAlign.center,
+          style: ts(14, weight: FontWeight.w800, color: C.coralDark),
+        ),
+      );
 }
 
 /// تنبيه أحمر كبير: الـGPS أو البيانات مطفيين.
@@ -260,6 +311,7 @@ class _TripView extends StatelessWidget {
                 ],
                 const SizedBox(height: 4),
                 Center(child: TextLink('كل المحطات', color: C.navy, onTap: () => _showTimeline(context))),
+                Center(child: TextLink('الباص خربان', color: C.coralDark, onTap: () => _confirmBreakdown(context, controller))),
               ]),
             ),
             Padding(

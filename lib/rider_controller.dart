@@ -11,7 +11,7 @@ import 'core/geo.dart';
 import 'models.dart';
 import 'push.dart';
 
-enum RiderPhase { loading, waiting, live, stale, finished }
+enum RiderPhase { loading, waiting, live, stale, finished, broken }
 
 /// وين الباص بالنسبة للمحطات.
 class BusView {
@@ -215,6 +215,12 @@ class RiderController extends ChangeNotifier {
     final s = snapshot;
     if (s == null) return RiderPhase.loading;
     final t = s.trip;
+    // العطل بضل ظاهر لآخر اليوم.
+    final broken = s.brokenAt?.toLocal();
+    final now = serverTime!.toLocal();
+    if (broken != null && broken.year == now.year && broken.month == now.month && broken.day == now.day) {
+      return RiderPhase.broken;
+    }
     if (t == null) return RiderPhase.waiting;
     if (t.endedAt != null) {
       final since = s.serverNow.difference(t.endedAt!) + _now().difference(_fetchedAt!);
@@ -259,7 +265,7 @@ class RiderController extends ChangeNotifier {
 
   /// أقل أسئلة لما ما في رحلة، عشان الحزمة.
   Duration get pollEvery =>
-      phase == RiderPhase.waiting || phase == RiderPhase.finished ? kPollIdle : kPollLive;
+      phase == RiderPhase.live || phase == RiderPhase.stale || phase == RiderPhase.loading ? kPollLive : kPollIdle;
 
   void resume() {
     pause();

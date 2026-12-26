@@ -6,6 +6,7 @@ import '../art/scenes.dart';
 import '../config.dart';
 import '../core/arabic.dart';
 import '../core/eta.dart';
+import '../core/sms_text.dart';
 import '../models.dart';
 import '../push.dart';
 import '../rider_controller.dart';
@@ -108,7 +109,10 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
   Widget _body(BuildContext context) {
     final phase = _c.phase;
     final trip = _c.trip;
-    final active = trip != null && phase != RiderPhase.waiting && phase != RiderPhase.loading;
+    final active = trip != null &&
+        phase != RiderPhase.waiting &&
+        phase != RiderPhase.loading &&
+        phase != RiderPhase.broken;
     final bus = active ? describeBus(_c.stations, trip) : null;
     final eta = _eta(phase, trip, bus);
     final stale = phase == RiderPhase.stale;
@@ -152,7 +156,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
                 : bus.atStation || last >= n - 1
                     ? stopFraction(last, n)
                     : stopFraction(last, n) + (stopFraction(last + 1, n) - stopFraction(last, n)) * bus.fraction;
-          } else if (phase == RiderPhase.waiting) {
+          } else if (phase == RiderPhase.waiting || phase == RiderPhase.broken) {
             busAt = stopFraction(0, n);
           }
           final scene = RouteScene(
@@ -162,11 +166,11 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
             lastReached: last,
             mine: mine,
             busAt: busAt,
-            ghost: stale,
+            ghost: stale || phase == RiderPhase.broken,
             foggy: stale,
             colors: stale
                 ? kFoggy
-                : phase == RiderPhase.waiting || phase == RiderPhase.loading
+                : phase == RiderPhase.waiting || phase == RiderPhase.loading || phase == RiderPhase.broken
                     ? kDawn
                     : eta != null && eta.arrival.difference(_c.serverTime!) <= const Duration(minutes: 4)
                         ? kSoon
@@ -232,7 +236,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
         );
 
     final m = _c.myIndex;
-    final gps = trip != null && trip.gpsOff && phase != RiderPhase.finished;
+    final gps = trip != null && trip.gpsOff && phase != RiderPhase.finished && phase != RiderPhase.broken;
     final children = <Widget>[];
     switch (phase) {
       case RiderPhase.loading:
@@ -241,6 +245,8 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
         children.addAll([small('متى بيوصلك؟'), big('الباص لسا ما طلع'), chip('خذ راحتك، ما بدأت الرحلة')]);
       case RiderPhase.finished:
         children.addAll([small('رحلة اليوم'), big('خلصت الرحلة')]);
+      case RiderPhase.broken:
+        children.addAll([small('اليوم'), big('ما في مواصلات'), chip('عطل بالباص', urgent: true)]);
       case RiderPhase.stale:
         final last = bus!.lastReached;
         children.addAll([
@@ -317,6 +323,13 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
     ];
     if (phase == RiderPhase.loading) {
       children.addAll([title('عم نحمّل'), note('على النت الضعيف ممكن تاخد شوي')]);
+    } else if (phase == RiderPhase.broken) {
+      children.addAll([
+        // اسم التطبيق ببداية نص الرسالة ما إله لزوم جوا التطبيق.
+        title((_c.snapshot!.brokenText ?? kSmsBrokenDefault).replaceFirst('باصك: ', '')),
+        const SizedBox(height: 4),
+        note('السواق بلّغ الساعة ${clock(_c.snapshot!.brokenAt!)}. دبّر مواصلة تانية.'),
+      ]);
     } else if (phase == RiderPhase.waiting) {
       final sent = _c.snapshot;
       children.addAll([

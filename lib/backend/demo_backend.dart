@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../config.dart';
+import '../core/sms_text.dart';
 import '../models.dart';
 import 'backend.dart';
 
@@ -127,6 +128,73 @@ class DemoBackend implements Backend {
 
   Map<String, dynamic> get _sms => (_db['sms'] ??= <String, dynamic>{}) as Map<String, dynamic>;
 
+  String _text(String key) =>
+      (_db[key] as String?) ?? (key == 'sms_start' ? kSmsStartDefault : kSmsBrokenDefault);
+
+  @override
+  Future<AdminReport> adminReport(String token, DateTime from, DateTime to) async {
+    _admin(token);
+    final end = DateTime(to.year, to.month, to.day + 1);
+    bool inside(String iso) {
+      final t = DateTime.parse(iso).toLocal();
+      return !t.isBefore(from) && t.isBefore(end);
+    }
+
+    String name(Map<String, dynamic> line, String id) =>
+        _stations(line).where((s) => s['id'] == id).firstOrNull?['name'] as String? ?? '';
+    final trips = [
+      for (final t in _trips.values.cast<Map<String, dynamic>>())
+        if (inside(t['started_at'] as String) && _find('drivers', (d) => d['id'] == t['driver_id']) != null) t
+    ]..sort((a, b) => (a['started_at'] as String).compareTo(b['started_at'] as String));
+    return AdminReport.fromJson({
+      'trips': [
+        for (final t in trips)
+          () {
+            final d = _find('drivers', (d) => d['id'] == t['driver_id'])!;
+            final line = _line(d['line_id'] as String);
+            final events = (t['events'] as List).cast<Map>().toList()
+              ..sort((a, b) => (a['at'] as String).compareTo(b['at'] as String));
+            return {
+              'driver': d['name'],
+              'line': line['name'],
+              'started_at': t['started_at'],
+              'stops': [for (final e in events) {'name': name(line, e['station_id'] as String), 'at': e['at']}],
+            };
+          }()
+      ],
+      'breakdowns': [
+        for (final b in (_db['breakdowns'] as List? ?? const []).cast<Map>())
+          if (inside(b['at'] as String)) {'driver': b['driver'], 'at': b['at']}
+      ],
+    });
+  }
+
+  @override
+  Future<void> adminSetSms(String token, String start, String broken) async {
+    _admin(token);
+    for (final (key, value) in [('sms_start', start.trim()), ('sms_broken', broken.trim())]) {
+      if (value.isEmpty) {
+        _db.remove(key);
+      } else {
+        _db[key] = value;
+      }
+    }
+    await _save();
+  }
+
+  @override
+  Future<void> driverBreakdown(String token, Duration ago) async {
+    final d = _driver(token);
+    final at = _now().subtract(ago);
+    d['broken_at'] = at.toUtc().toIso8601String();
+    final log = (_db['breakdowns'] ??= <dynamic>[]) as List;
+    final day = at.toIso8601String().substring(0, 10);
+    if (!log.any((b) => (b as Map)['driver_id'] == d['id'] && b['day'] == day)) {
+      log.add({'driver_id': d['id'], 'driver': d['name'], 'day': day, 'at': at.toUtc().toIso8601String()});
+    }
+    await _save();
+  }
+
   @override
   Future<void> riderSmsSet(String riderToken, String phone, String stationId) async {
     _net();
@@ -229,7 +297,10 @@ class DemoBackend implements Backend {
     final line = _line(d['line_id'] as String);
     final trip = _latestTrip(d['id'] as String);
     final version = line['version'] as int;
+    final broken = _brokenToday(d, trip);
     return RiderSnapshot(
+      brokenAt: broken,
+      brokenText: broken == null ? null : _text('sms_broken'),
       serverNow: _now(),
       lineName: line['name'] as String,
       version: version,
@@ -248,7 +319,17 @@ class DemoBackend implements Backend {
       lineName: line['name'] as String,
       employeeCode: d['employee_code'] as String,
       stations: stationsFromJson(line['stations']),
+      smsStart: _text('sms_start'),
+      smsBroken: _text('sms_broken'),
     );
+  }
+
+  DateTime? _brokenToday(Map<String, dynamic> driver, Map<String, dynamic>? trip) {
+    final at = DateTime.tryParse(driver['broken_at'] as String? ?? '')?.toLocal();
+    final now = _now();
+    if (at == null || at.year != now.year || at.month != now.month || at.day != now.day) return null;
+    if (trip != null && DateTime.parse(trip['started_at'] as String).isAfter(at)) return null;
+    return at;
   }
 
   @override
@@ -289,6 +370,8 @@ class DemoBackend implements Backend {
   Future<AdminOverview> adminOverview(String token) async {
     _admin(token);
     return AdminOverview.fromJson({
+      'sms_start': _text('sms_start'),
+      'sms_broken': _text('sms_broken'),
       'lines': _list('lines'),
       'drivers': [
         for (final d in _list('drivers'))

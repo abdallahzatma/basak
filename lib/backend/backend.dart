@@ -52,7 +52,13 @@ abstract class Backend {
   Future<DriverHome> driverHome(String token);
   Future<void> driverSync(String token, SyncBatch batch);
 
+  /// الباص خربان: ما في مواصلات اليوم. [ago] قديش مر من لما كبس السواق.
+  Future<void> driverBreakdown(String token, Duration ago);
+
   Future<AdminOverview> adminOverview(String token);
+  /// رحلات من يوم ليوم (بما فيهم)، وأيام العطل.
+  Future<AdminReport> adminReport(String token, DateTime from, DateTime to);
+  Future<void> adminSetSms(String token, String start, String broken);
   Future<void> adminAddLine(String token, String name);
   Future<NewDriverCodes> adminAddDriver(String token, String name, String phone, String lineId);
   Future<void> adminDeleteDriver(String token, String driverId);

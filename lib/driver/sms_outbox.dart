@@ -3,26 +3,26 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/sms_text.dart';
 import '../models.dart';
 import 'device_guard.dart';
 
 /// أندرويد بيوقف التطبيق ويسأل السواق إذا بعت 30 رسالة بالدقيقة.
 const kSmsGap = Duration(seconds: 3);
 
-/// أقل من 70 حرف، يعني رسالة وحدة.
-const kSmsStarted = 'باصك: انطلق الباص.';
-
 class _Sms {
-  _Sms(this.phone, this.expires, [this.attempts = 0]);
+  _Sms(this.phone, this.text, this.expires, [this.attempts = 0]);
 
   final String phone;
+  final String text;
   final DateTime expires;
   int attempts;
 
-  Map<String, dynamic> toJson() => {'phone': phone, 'expires': expires.toIso8601String(), 'attempts': attempts};
+  Map<String, dynamic> toJson() =>
+      {'phone': phone, 'text': text, 'expires': expires.toIso8601String(), 'attempts': attempts};
 
-  factory _Sms.fromJson(Map<String, dynamic> j) =>
-      _Sms(j['phone'] as String, DateTime.parse(j['expires'] as String), j['attempts'] as int);
+  factory _Sms.fromJson(Map<String, dynamic> j) => _Sms(j['phone'] as String,
+      j['text'] as String? ?? kSmsStartDefault, DateTime.parse(j['expires'] as String), j['attempts'] as int);
 }
 
 /// طابور رسائل السواق: رسالة وحدة لكل موظف بكل رحلة، وحدة ورا وحدة.
@@ -85,12 +85,12 @@ class SmsOutbox {
     unawaited(_save());
   }
 
-  /// انطلق الباص: رسالة وحدة لكل مشترك بهالرحلة.
-  void started(List<SmsSub> subs) {
-    final expires = _now().add(const Duration(minutes: 15));
+  /// رسالة وحدة لكل مشترك، مرة وحدة بنفس الرحلة (أو بنفس العطل).
+  void send(List<SmsSub> subs, String text, {Duration life = const Duration(minutes: 15)}) {
+    final expires = _now().add(life);
     for (final sub in subs) {
       if (_done.contains(sub.phone) || _pending.any((p) => p.phone == sub.phone)) continue;
-      _pending.add(_Sms(sub.phone, expires));
+      _pending.add(_Sms(sub.phone, text, expires));
     }
     unawaited(_save());
     unawaited(pump());
@@ -106,7 +106,7 @@ class SmsOutbox {
         // بنسجلها قبل الإرسال: إذا انطفى التطبيق بالنص، ما بتنبعت مرتين.
         _done.add(m.phone);
         await _save();
-        final ok = await guard().sendSms(m.phone, kSmsStarted);
+        final ok = await guard().sendSms(m.phone, m.text);
         if (ok) {
           sentCount++;
         } else {
@@ -115,7 +115,8 @@ class SmsOutbox {
         }
         await _save();
         onChange?.call();
-        if (_pending.isNotEmpty) await Future<void>.delayed(ok ? gap : gap * 5);
+        // الرسالة الطويلة بتنحسب أكتر من وحدة بحد أندرويد.
+        if (_pending.isNotEmpty) await Future<void>.delayed(gap * (ok ? smsSegments(m.text) : 5));
       }
     } finally {
       _pumping = false;

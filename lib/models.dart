@@ -1,3 +1,5 @@
+import 'core/sms_text.dart';
+
 class Station {
   const Station({required this.id, required this.name, required this.lat, required this.lng});
 
@@ -45,7 +47,12 @@ class DriverHome {
     required this.lineName,
     required this.employeeCode,
     required this.stations,
+    this.smsStart = kSmsStartDefault,
+    this.smsBroken = kSmsBrokenDefault,
   });
+
+  final String smsStart;
+  final String smsBroken;
 
   final String driverName;
   final String lineName;
@@ -57,6 +64,8 @@ class DriverHome {
         'line_name': lineName,
         'employee_code': employeeCode,
         'stations': [for (final s in stations) s.toJson()],
+        'sms_start': smsStart,
+        'sms_broken': smsBroken,
       };
 
   factory DriverHome.fromJson(Map<String, dynamic> j) => DriverHome(
@@ -64,6 +73,8 @@ class DriverHome {
         lineName: j['line_name'] as String,
         employeeCode: j['employee_code'] as String,
         stations: stationsFromJson(j['stations']),
+        smsStart: j['sms_start'] as String? ?? kSmsStartDefault,
+        smsBroken: j['sms_broken'] as String? ?? kSmsBrokenDefault,
       );
 }
 
@@ -139,7 +150,13 @@ class RiderSnapshot {
     this.stations,
     this.trip,
     this.typical = const [],
+    this.brokenAt,
+    this.brokenText,
   });
+
+  /// السواق بلّغ اليوم إنه الباص خربان.
+  final DateTime? brokenAt;
+  final String? brokenText;
 
   final DateTime serverNow;
   final String lineName;
@@ -154,6 +171,8 @@ class RiderSnapshot {
 
   Map<String, dynamic> toJson() => {
         'typical': typical,
+        'broken_at': brokenAt?.toUtc().toIso8601String(),
+        'broken_text': brokenText,
         'now': serverNow.toUtc().toIso8601String(),
         'line_name': lineName,
         'version': version,
@@ -168,6 +187,8 @@ class RiderSnapshot {
         stations: j['stations'] == null ? null : stationsFromJson(j['stations']),
         trip: j['trip'] == null ? null : TripInfo.fromJson((j['trip'] as Map).cast<String, dynamic>()),
         typical: [for (final s in (j['typical'] as List? ?? const [])) (s as num?)?.toInt()],
+        brokenAt: j['broken_at'] == null ? null : DateTime.parse(j['broken_at'] as String),
+        brokenText: j['broken_text'] as String?,
       );
 }
 
@@ -251,7 +272,14 @@ class AdminDriver {
 }
 
 class AdminOverview {
-  const AdminOverview({required this.lines, required this.drivers});
+  const AdminOverview(
+      {required this.lines,
+      required this.drivers,
+      this.smsStart = kSmsStartDefault,
+      this.smsBroken = kSmsBrokenDefault});
+
+  final String smsStart;
+  final String smsBroken;
 
   final List<AdminLine> lines;
   final List<AdminDriver> drivers;
@@ -259,6 +287,8 @@ class AdminOverview {
   factory AdminOverview.fromJson(Map<String, dynamic> j) => AdminOverview(
         lines: [for (final l in j['lines'] as List) AdminLine.fromJson((l as Map).cast<String, dynamic>())],
         drivers: [for (final d in j['drivers'] as List) AdminDriver.fromJson((d as Map).cast<String, dynamic>())],
+        smsStart: j['sms_start'] as String? ?? kSmsStartDefault,
+        smsBroken: j['sms_broken'] as String? ?? kSmsBrokenDefault,
       );
 }
 
@@ -280,4 +310,39 @@ class SmsSub {
 
   factory SmsSub.fromJson(Map<String, dynamic> j) =>
       SmsSub(phone: j['phone'] as String, stationId: j['station_id'] as String);
+}
+
+/// رحلة بسجل المسؤول، مع وقت وصول كل محطة.
+class ReportTrip {
+  const ReportTrip({required this.driver, required this.line, required this.startedAt, required this.stops});
+
+  final String driver;
+  final String line;
+  final DateTime startedAt;
+  final List<({String name, DateTime at})> stops;
+
+  factory ReportTrip.fromJson(Map<String, dynamic> j) => ReportTrip(
+        driver: j['driver'] as String,
+        line: j['line'] as String,
+        startedAt: DateTime.parse(j['started_at'] as String),
+        stops: [
+          for (final s in (j['stops'] as List? ?? const []))
+            (name: (s as Map)['name'] as String, at: DateTime.parse(s['at'] as String))
+        ],
+      );
+}
+
+class AdminReport {
+  const AdminReport({required this.trips, required this.breakdowns});
+
+  final List<ReportTrip> trips;
+  final List<({String driver, DateTime at})> breakdowns;
+
+  factory AdminReport.fromJson(Map<String, dynamic> j) => AdminReport(
+        trips: [for (final t in j['trips'] as List) ReportTrip.fromJson((t as Map).cast<String, dynamic>())],
+        breakdowns: [
+          for (final b in (j['breakdowns'] as List? ?? const []))
+            (driver: (b as Map)['driver'] as String, at: DateTime.parse(b['at'] as String))
+        ],
+      );
 }
