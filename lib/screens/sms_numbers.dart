@@ -172,7 +172,7 @@ class _SmsNumbersScreenState extends State<SmsNumbersScreen> {
                                 padding: const EdgeInsets.only(bottom: 8),
                                 child: Panel(
                                   radius: 16,
-                                  padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
+                                  padding: const EdgeInsets.fromLTRB(4, 6, 14, 6),
                                   child: Row(children: [
                                     Expanded(
                                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
