@@ -56,7 +56,11 @@ class DriverHome {
     this.smsStart = kSmsStartDefault,
     this.smsBroken = kSmsBrokenDefault,
     this.reportMin,
+    this.presentAt,
   });
+
+  /// متى سجّل السواق حضوره اليوم (حسب السيرفر).
+  final DateTime? presentAt;
 
   final String smsStart;
   final String smsBroken;
@@ -77,6 +81,7 @@ class DriverHome {
         'sms_start': smsStart,
         'sms_broken': smsBroken,
         'report_min': reportMin,
+        'present_at': presentAt?.toUtc().toIso8601String(),
       };
 
   factory DriverHome.fromJson(Map<String, dynamic> j) => DriverHome(
@@ -87,6 +92,7 @@ class DriverHome {
         smsStart: j['sms_start'] as String? ?? kSmsStartDefault,
         smsBroken: j['sms_broken'] as String? ?? kSmsBrokenDefault,
         reportMin: (j['report_min'] as num?)?.toInt(),
+        presentAt: DateTime.tryParse(j['present_at'] as String? ?? ''),
       );
 }
 
@@ -115,7 +121,11 @@ class TripInfo {
     this.lng,
     this.positionAt,
     this.gpsOff = false,
+    this.left = const {},
   });
+
+  /// رقم المحطة -> وقت ما غادرها الباص.
+  final Map<String, DateTime> left;
 
   /// الـGPS مطفي على موبايل السواق (حسب آخر إرسال).
   final bool gpsOff;
@@ -132,7 +142,8 @@ class TripInfo {
         'started_at': startedAt.toUtc().toIso8601String(),
         'ended_at': endedAt?.toUtc().toIso8601String(),
         'events': [
-          for (final e in reached.entries) {'station_id': e.key, 'at': e.value.toUtc().toIso8601String()}
+          for (final e in reached.entries)
+            {'station_id': e.key, 'at': e.value.toUtc().toIso8601String(), 'left_at': left[e.key]?.toUtc().toIso8601String()}
         ],
         'lat': lat,
         'lng': lng,
@@ -146,6 +157,10 @@ class TripInfo {
         reached: {
           for (final e in (j['events'] as List? ?? const []))
             (e as Map)['station_id'] as String: DateTime.parse(e['at'] as String)
+        },
+        left: {
+          for (final e in (j['events'] as List? ?? const []))
+            if ((e as Map)['left_at'] != null) e['station_id'] as String: DateTime.parse(e['left_at'] as String)
         },
         lat: (j['lat'] as num?)?.toDouble(),
         lng: (j['lng'] as num?)?.toDouble(),
@@ -166,7 +181,11 @@ class RiderSnapshot {
     this.brokenText,
     this.smsOn,
     this.smsListed,
+    this.contactPhone,
   });
+
+  /// رقم التواصل اللي حطه المسؤول للموظفين.
+  final String? contactPhone;
 
   /// رسائل السواق مفعّلة؟ null يعني ما بنعرف.
   final bool? smsOn;
@@ -195,6 +214,7 @@ class RiderSnapshot {
         'broken_text': brokenText,
         'sms_on': smsOn,
         'sms_listed': smsListed,
+        'contact_phone': contactPhone,
         'now': serverNow.toUtc().toIso8601String(),
         'line_name': lineName,
         'version': version,
@@ -213,6 +233,7 @@ class RiderSnapshot {
         brokenText: j['broken_text'] as String?,
         smsOn: j['sms_on'] as bool?,
         smsListed: j['sms_listed'] as bool?,
+        contactPhone: j['contact_phone'] as String?,
       );
 }
 
@@ -226,9 +247,11 @@ class SyncBatch {
     required this.events,
     this.position,
     this.gpsOff = false,
+    this.departures = const [],
   });
 
   final bool gpsOff;
+  final List<({String stationId, Duration ago})> departures;
 
   final String tripId;
   final Duration startedAgo;
@@ -244,6 +267,8 @@ class SyncBatch {
         'events': [
           for (final e in events) {'id': e.id, 'station_id': e.stationId, 'ago_ms': e.ago.inMilliseconds}
         ],
+        if (departures.isNotEmpty)
+          'departures': [for (final d in departures) {'station_id': d.stationId, 'ago_ms': d.ago.inMilliseconds}],
         'position': position == null
             ? null
             : {
@@ -278,7 +303,17 @@ class AdminDriver {
     required this.lineName,
     required this.employeeCode,
     required this.onRoad,
+    this.presentAt,
+    this.lastStart,
+    this.lastStationId,
+    this.lastAt,
   });
+
+  /// حضور اليوم، وآخر رحلة: متى بدأت، وآخر محطة وصلها ومتى.
+  final DateTime? presentAt;
+  final DateTime? lastStart;
+  final String? lastStationId;
+  final DateTime? lastAt;
 
   final String id;
   final String name;
@@ -296,6 +331,10 @@ class AdminDriver {
         lineName: j['line_name'] as String,
         employeeCode: j['employee_code'] as String,
         onRoad: j['on_road'] as bool,
+        presentAt: DateTime.tryParse(j['present_at'] as String? ?? ''),
+        lastStart: DateTime.tryParse(j['last_start'] as String? ?? ''),
+        lastStationId: j['last_station_id'] as String?,
+        lastAt: DateTime.tryParse(j['last_at'] as String? ?? ''),
       );
 }
 
@@ -304,7 +343,10 @@ class AdminOverview {
       {required this.lines,
       required this.drivers,
       this.smsStart = kSmsStartDefault,
-      this.smsBroken = kSmsBrokenDefault});
+      this.smsBroken = kSmsBrokenDefault,
+      this.contactPhone});
+
+  final String? contactPhone;
 
   final String smsStart;
   final String smsBroken;
@@ -317,6 +359,7 @@ class AdminOverview {
         drivers: [for (final d in j['drivers'] as List) AdminDriver.fromJson((d as Map).cast<String, dynamic>())],
         smsStart: j['sms_start'] as String? ?? kSmsStartDefault,
         smsBroken: j['sms_broken'] as String? ?? kSmsBrokenDefault,
+        contactPhone: j['contact_phone'] as String?,
       );
 }
 
@@ -342,12 +385,16 @@ class SmsSub {
 
 /// رحلة بسجل المسؤول، مع وقت وصول كل محطة.
 class ReportTrip {
-  const ReportTrip({required this.driver, required this.line, required this.startedAt, required this.stops});
+  const ReportTrip(
+      {required this.driver, required this.line, required this.startedAt, required this.stops, this.presentAt});
+
+  /// حضور السواق قبل هالرحلة.
+  final DateTime? presentAt;
 
   final String driver;
   final String line;
   final DateTime startedAt;
-  final List<({String name, DateTime at})> stops;
+  final List<({String name, DateTime at, DateTime? leftAt})> stops;
 
   factory ReportTrip.fromJson(Map<String, dynamic> j) => ReportTrip(
         driver: j['driver'] as String,
@@ -355,8 +402,13 @@ class ReportTrip {
         startedAt: DateTime.parse(j['started_at'] as String),
         stops: [
           for (final s in (j['stops'] as List? ?? const []))
-            (name: (s as Map)['name'] as String, at: DateTime.parse(s['at'] as String))
+            (
+              name: (s as Map)['name'] as String,
+              at: DateTime.parse(s['at'] as String),
+              leftAt: DateTime.tryParse(s['left_at'] as String? ?? ''),
+            )
         ],
+        presentAt: DateTime.tryParse(j['present_at'] as String? ?? ''),
       );
 }
 

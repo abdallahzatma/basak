@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.telephony.SubscriptionManager
@@ -59,6 +60,11 @@ class MainActivity : FlutterActivity() {
                         result,
                     )
                     "sims" -> result.success(Sms.sims(context))
+                    // Opens the dialer with the number; the user presses call, so no permission is needed.
+                    "dial" -> {
+                        startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", call.argument<String>("phone") ?: "", null)))
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             } catch (e: Exception) {

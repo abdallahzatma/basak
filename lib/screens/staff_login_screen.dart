@@ -5,7 +5,6 @@ import '../backend/backend.dart';
 import '../backend/demo_backend.dart';
 import '../config.dart';
 import '../theme.dart';
-import '../widgets/common.dart';
 import '../widgets/kit.dart';
 
 /// دخول السواق والمسؤول.
@@ -56,26 +55,32 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => ArtPage(
-        header: PageHeader('للسواق والمسؤول', onBack: () => Navigator.of(context).pop()),
-        driver: true,
-        children: [
-          Labeled('رقم الموبايل', DigitsField(key: const Key('phone'), controller: _phone, hint: '05X XXX XXXX', maxLength: 15)),
-          const SizedBox(height: 16),
-          Labeled('رمز الدخول',
-              DigitsField(key: const Key('pin'), controller: _code, obscure: true, maxLength: kStaffCodeLength, onSubmitted: (_) => _login())),
-          const SizedBox(height: 14),
-          if (_error != null)
-            Text(_error!, textAlign: TextAlign.center, style: ts(14, weight: FontWeight.w800, color: C.coralDark))
-          else
-            Text('المسؤول هو اللي بعملك الحساب وبعطيك الرمز', textAlign: TextAlign.center, style: ts(13, color: C.muted)),
-          const Spacer(),
-          const SizedBox(height: 14),
-          BigButton(_busy ? 'لحظة...' : 'دخول', color: C.navy, textColor: C.white, onTap: _busy ? null : _login),
-          if (widget.state.demo) ...[
-            Center(child: TextLink('للتجربة: ادخل كسواق', onTap: () => _login(DemoBackend.driverPhone, DemoBackend.driverCode))),
-            Center(child: TextLink('للتجربة: ادخل كمسؤول', onTap: () => _login(DemoBackend.adminPhone, DemoBackend.adminCode))),
-          ],
+  Widget build(BuildContext context) {
+    final compact = MediaQuery.viewInsetsOf(context).bottom > 0 || MediaQuery.sizeOf(context).height < 700;
+    return AppPage(
+      header: AppHeader('دخول الطاقم', onBack: () => Navigator.of(context).pop()),
+      children: [
+        const SizedBox(height: 8),
+        Labeled('رقم الموبايل', DigitsField(key: const Key('phone'), controller: _phone, hint: '05X XXX XXXX', maxLength: 15)),
+        const SizedBox(height: 16),
+        Labeled('رمز الدخول',
+            DigitsField(key: const Key('pin'), controller: _code, obscure: true, maxLength: kStaffCodeLength, onSubmitted: (_) => _login())),
+        const SizedBox(height: 14),
+        if (_error != null)
+          Text(_error!, textAlign: TextAlign.center, style: ts(14, weight: FontWeight.w800, color: C.red))
+        else
+          Text('حسابك بعمله المسؤول، وهو بعطيك الرمز', textAlign: TextAlign.center, style: ts(13, color: C.muted)),
+        const SizedBox(height: 24),
+        Btn(_busy ? 'لحظة...' : 'دخول', onTap: _busy ? null : _login),
+        if (widget.state.demo) ...[
+          Center(child: LinkText('للتجربة: ادخل كسواق', onTap: () => _login(DemoBackend.driverPhone, DemoBackend.driverCode))),
+          Center(child: LinkText('للتجربة: ادخل كمسؤول', onTap: () => _login(DemoBackend.adminPhone, DemoBackend.adminCode))),
         ],
-      );
+        if (!compact) ...[
+          const SizedBox(height: 80),
+          const Center(child: BrandLock(size: 80, word: 28)),
+        ],
+      ],
+    );
+  }
 }

@@ -4,13 +4,12 @@ import '../core/arabic.dart';
 import '../core/phone.dart';
 import '../rider_controller.dart';
 import '../theme.dart';
-import '../widgets/common.dart';
+import '../widgets/kit.dart';
 
 /// الموظف بطلب رسالة SMS من موبايل السواق.
-Future<void> showSmsSheet(BuildContext context, RiderController c) => showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: C.white,
+Future<void> showSmsSheet(BuildContext context, RiderController c) => showAppSheet<void>(
+      context,
+      title: 'رسالة SMS لما ينطلق الباص',
       builder: (context) => _SmsSheet(c),
     );
 
@@ -63,33 +62,25 @@ class _SmsSheetState extends State<_SmsSheet> {
   @override
   Widget build(BuildContext context) {
     final on = widget.c.smsPhone != null;
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(20, 20, 20, 12 + MediaQuery.viewInsetsOf(context).bottom),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-          Text('بدك رسالة لما يطلع الباص؟', style: ts(20, weight: FontWeight.w800, color: C.navy)),
-          const SizedBox(height: 6),
-          Text(
-              'كل ما يطلع الباص، بتوصلك رسالة SMS من رقم السواق، حتى لو ما عندك نت. '
-              'وما حدا بشوف رقمك غير سواقك.',
-              style: ts(14, color: C.muted)),
-          if (widget.c.smsOffAtDriver) ...[
-            const SizedBox(height: 8),
-            Text('السواق مطفي الرسائل هلأ، فما رح توصلك لحد ما يشغّلها.',
-                style: ts(14, weight: FontWeight.w800, color: C.coralDark)),
-          ],
-          const SizedBox(height: 14),
-          Labeled('رقم موبايلك',
-              DigitsField(key: const Key('sms-phone'), controller: _phone, hint: '059 XXX XXXX', maxLength: 15, onSubmitted: (_) => _save())),
-          if (_error != null) ...[
-            const SizedBox(height: 10),
-            Text(_error!, textAlign: TextAlign.center, style: ts(14, weight: FontWeight.w800, color: C.coralDark)),
-          ],
-          const SizedBox(height: 14),
-          BigButton(_busy ? 'لحظة...' : on ? 'احفظ' : 'ابعتولي رسالة', color: C.navy, textColor: C.white, onTap: _busy ? null : _save),
-          if (on) Center(child: TextLink('وقّف الرسائل', color: C.coralDark, onTap: () => _run(widget.c.stopSms))),
-        ]),
-      ),
-    );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      Text(
+          'بتوصلك رسالة وحدة بكل رحلة لما ينطلق الباص، من رقم السواق، حتى لو ما عندك نت. رقمك بشوفه سواقك بس.',
+          style: ts(15, color: C.muted, height: 1.6)),
+      if (widget.c.smsOffAtDriver) ...[
+        const SizedBox(height: 8),
+        const Notice('السواق مطفي الرسائل هلأ، فما رح توصلك لحد ما يشغّلها.',
+            background: C.redSoft, foreground: C.red),
+      ],
+      const SizedBox(height: 14),
+      Labeled('رقم موبايلك',
+          DigitsField(key: const Key('sms-phone'), controller: _phone, hint: '05X XXX XXXX', maxLength: 15, onSubmitted: (_) => _save())),
+      if (_error != null) ...[
+        const SizedBox(height: 8),
+        Text(_error!, textAlign: TextAlign.center, style: ts(14, weight: FontWeight.w800, color: C.red)),
+      ],
+      const SizedBox(height: 18),
+      Btn(_busy ? 'لحظة...' : on ? 'احفظ' : 'فعّل الرسائل', onTap: _busy ? null : _save),
+      if (on) Center(child: LinkText('وقّف الرسائل', color: C.red, onTap: () => _run(widget.c.stopSms))),
+    ]);
   }
 }

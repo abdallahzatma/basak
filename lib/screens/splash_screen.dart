@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../art/scenes.dart';
 import '../theme.dart';
 import '../widgets/kit.dart';
+import '../widgets/now_line.dart';
 
 class SplashGate extends StatefulWidget {
   const SplashGate({super.key, required this.child});
@@ -22,7 +22,7 @@ class _SplashGateState extends State<SplashGate> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer(const Duration(milliseconds: 1200), () => setState(() => _done = true));
+    _timer = Timer(const Duration(milliseconds: 1600), () => setState(() => _done = true));
   }
 
   @override
@@ -32,35 +32,71 @@ class _SplashGateState extends State<SplashGate> {
   }
 
   @override
-  Widget build(BuildContext context) => _done ? widget.child : const SplashScreen();
+  Widget build(BuildContext context) => AnimatedSwitcher(
+        duration: anim(context, 350),
+        child: _done ? KeyedSubtree(key: const ValueKey('app'), child: widget.child) : const SplashScreen(),
+      );
 }
 
-class SplashScreen extends StatelessWidget {
+/// اللوجو بينرسم: المحطة، الخط، المحطة، وبعدها الباص.
+class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final short = MediaQuery.sizeOf(context).height < 700;
-    return Scaffold(
-        backgroundColor: const Color(0xFFF4B59F),
-        body: Stack(children: [
-          ArtView(splashScene()),
-          SafeArea(
-            child: Align(
-              alignment: const Alignment(0, -.92),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                LogoBadge(size: short ? 50 : 72),
-                SizedBox(height: short ? 4 : 10),
-                Text('باصك', style: ts(short ? 44 : 64, weight: FontWeight.w800, color: C.navy, height: 1.1)),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Text('اعرف وين الباص وقديش بدو ليوصلك، حتى على نت ضعيف',
-                      textAlign: TextAlign.center, style: ts(short ? 13 : 16, weight: FontWeight.w700, color: C.navy)),
-                ),
-              ]),
+  State<SplashScreen> createState() => _SplashScreenState();
+}
+
+class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_c.status == AnimationStatus.dismissed) motionOn(context) ? _c.forward() : _c.value = 1;
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: C.white,
+        body: SafeArea(
+          child: SizedBox.expand(
+            child: AnimatedBuilder(
+              animation: _c,
+              builder: (context, _) {
+                final words = ((_c.value - .55) / .45).clamp(0.0, 1.0);
+                return Column(children: [
+                  const Spacer(flex: 4),
+                  BrandMark(size: 136, t: _c.value),
+                  Opacity(
+                    opacity: words,
+                    child: Transform.translate(
+                      offset: Offset(0, 12 * (1 - words)),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: Column(children: [
+                          Text('باصك', style: ts(52, weight: FontWeight.w800, color: C.navy, height: 1.35)),
+                          const SizedBox(height: 8),
+                          Text('نقل موظفي الجمعية', style: ts(18, weight: FontWeight.w800, color: C.ink)),
+                          const SizedBox(height: 4),
+                          Text('وين الباص ومتى بيوصلك، حتى على نت ضعيف',
+                              textAlign: TextAlign.center, style: ts(15, color: C.muted)),
+                        ]),
+                      ),
+                    ),
+                  ),
+                  const Spacer(flex: 5),
+                  const NowLine(period: false, weight: FontWeight.w500),
+                  const SizedBox(height: 20),
+                ]);
+              },
             ),
           ),
-        ]),
+        ),
       );
-  }
 }

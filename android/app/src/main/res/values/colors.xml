@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="basak_bus">#FFC21A</color>
-    <color name="basak_navy">#0B1526</color>
+    <color name="basak_icon">#2A2870</color>
+    <color name="basak_bg">#FFFFFF</color>
 </resources>

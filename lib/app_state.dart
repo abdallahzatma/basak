@@ -99,6 +99,9 @@ class AppState extends ChangeNotifier {
     if (r != null) {
       await prefs.remove('rider_cache:${r.token}');
       await prefs.remove('sms:${r.token}');
+      await prefs.remove('walk:${r.token}');
+      await prefs.remove('alert:${r.token}');
+      await prefs.remove('alert:${r.token}:pending');
       // حتى لو النت قاطع: بنضل نحاول لحد ما السيرفر يوقّف رسائله وإشعاراته.
       await prefs.setStringList(_leftKey, {...?prefs.getStringList(_leftKey), r.token}.toList());
     }

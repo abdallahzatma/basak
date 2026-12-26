@@ -8,6 +8,7 @@ import 'backend/backend.dart';
 import 'config.dart';
 import 'core/arabic.dart';
 import 'core/geo.dart';
+import 'core/smart.dart';
 import 'models.dart';
 import 'push.dart';
 
@@ -158,6 +159,49 @@ class RiderController extends ChangeNotifier {
     _notify();
   }
 
+  String get _walkKey => 'walk:${link.token}';
+
+  /// قديش المشي من البيت للمحطة بالدقايق، أو null إذا ما اختار.
+  int? get walk => prefs.getInt(_walkKey);
+
+  set walk(int? minutes) {
+    if (minutes == null) return;
+    prefs.setInt(_walkKey, minutes);
+    if (alert == RiderAlert.leave) unawaited(_saveAlert());
+    _notify();
+  }
+
+  String get _alertKey => 'alert:${link.token}';
+
+  /// متى بده إشعار. null = لسا ما اختار (بيوصله «طلع» و«محطتك الجاية»).
+  RiderAlert? get alert => RiderAlert.values.asNameMap()[prefs.getString(_alertKey)];
+
+  /// اختيار لسا ما وصل السيرفر.
+  bool get _alertPending => prefs.getBool('$_alertKey:pending') ?? false;
+
+  /// بيحفظ الاختيار على الموبايل وبيبعته. false إذا ما في نت (بنبعته بعدين).
+  Future<bool> setAlert(RiderAlert value) async {
+    await prefs.setString(_alertKey, value.name);
+    final sent = await _saveAlert();
+    unawaited(_registerPush());
+    _notify();
+    return sent;
+  }
+
+  Future<bool> _saveAlert() async {
+    final choice = alert;
+    if (choice == null) return true;
+    await prefs.setBool('$_alertKey:pending', true);
+    try {
+      await backend.riderAlertSet(link.token, choice.name, walk ?? kWalkOptions[1]);
+      await prefs.setBool('$_alertKey:pending', false);
+      return true;
+    } on Exception catch (e) {
+      debugPrint('alert set: $e'); // بالمرة الجاية.
+      return false;
+    }
+  }
+
   String get _smsKey => 'sms:${link.token}';
 
   /// رقم الموظف إذا طالب رسائل SMS.
@@ -266,6 +310,7 @@ class RiderController extends ChangeNotifier {
       }
       if (smsPending) unawaited(setSms(smsPhone!));
       unawaited(_registerPush());
+      if (_alertPending) unawaited(_saveAlert());
       await prefs.setString(
         _cacheKey,
         jsonEncode({

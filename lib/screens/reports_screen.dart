@@ -9,7 +9,6 @@ import '../core/arabic.dart';
 import '../core/report.dart';
 import '../models.dart';
 import '../theme.dart';
-import '../widgets/common.dart';
 import '../widgets/kit.dart';
 
 /// سجل الرحلات اليومي وإحصائيات الشهر. بدها نت.
@@ -75,74 +74,109 @@ class _ReportsScreenState extends State<ReportsScreen> {
   @override
   Widget build(BuildContext context) {
     final report = _report;
-    return Scaffold(
-      backgroundColor: C.white,
-      body: SafeArea(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          PageHeader('التقارير',
-              onBack: () => Navigator.pop(context),
-              trailing: report == null || (report.trips.isEmpty && report.breakdowns.isEmpty)
-                  ? null
-                  : IconButton(
-                      tooltip: 'ابعت التقرير',
-                      icon: const Icon(Icons.share_rounded, color: C.navy),
-                      onPressed: () => unawaited(SharePlus.instance
-                          .share(ShareParams(text: reportCsv(report), subject: 'تقرير باصك ${monthName(_month)}'))),
-                    )),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            IconButton(tooltip: 'الشهر اللي قبل', onPressed: () => _move(-1), icon: const Icon(Icons.chevron_left_rounded)),
-            SizedBox(
-              width: 180,
-              child: Text(monthName(_month),
-                  textAlign: TextAlign.center, style: ts(17, weight: FontWeight.w800, color: C.navy)),
-            ),
-            IconButton(tooltip: 'الشهر اللي بعد', onPressed: () => _move(1), icon: const Icon(Icons.chevron_right_rounded)),
-          ]),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            for (final (label, stats) in const [('الرحلات', false), ('الإحصائيات', true)]) ...[
-              Tag(label,
-                  size: 14,
-                  background: _stats == stats ? C.navy : C.bg,
-                  foreground: _stats == stats ? C.white : C.navy,
-                  onTap: () => setState(() => _stats = stats)),
-              const SizedBox(width: 8),
-            ],
-          ]),
-          const SizedBox(height: 8),
-          Expanded(
-            child: report == null
-                ? Center(
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Text(_error ?? 'عم نحمّل...', textAlign: TextAlign.center, style: ts(15, color: C.muted)),
-                      if (_error != null) TextLink('جرّب كمان مرة', onTap: _load),
-                    ]),
-                  )
-                : ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 20), children: _stats ? _statsList(report) : _days(report)),
+    final share = report == null || (report.trips.isEmpty && report.breakdowns.isEmpty)
+        ? null
+        : SquareButton(Icons.share_rounded,
+            tooltip: 'ابعت التقرير',
+            onTap: () => unawaited(SharePlus.instance
+                .share(ShareParams(text: reportCsv(report), subject: 'تقرير باصك ${monthName(_month)}'))));
+    return Material(
+      color: C.bg,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        AppHeader('التقارير', logo: true, trailing: share),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Panel(
+            radius: 16,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(children: [
+              IconButton(tooltip: 'الشهر اللي قبل', onPressed: () => _move(-1), icon: const Icon(Icons.chevron_left_rounded)),
+              Expanded(
+                child: Text(monthName(_month),
+                    textAlign: TextAlign.center, style: ts(16, weight: FontWeight.w800, color: C.ink)),
+              ),
+              IconButton(tooltip: 'الشهر اللي بعد', onPressed: () => _move(1), icon: const Icon(Icons.chevron_right_rounded)),
+            ]),
           ),
-        ]),
-      ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Container(
+            decoration: BoxDecoration(color: const Color(0xFFE9E8E2), borderRadius: BorderRadius.circular(18)),
+            child: Segmented<bool>(
+              options: const [(false, 'الرحلات', null), (true, 'الإحصائيات', null)],
+              value: _stats,
+              selected: C.white,
+              selectedText: C.ink,
+              onChanged: (v) => setState(() => _stats = v),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: report == null
+              ? _error == null
+                  ? Center(child: Text('عم نحمّل...', style: ts(15, weight: FontWeight.w700, color: C.muted)))
+                  : ListView(children: [
+                      EmptyState(Icons.wifi_off_rounded, 'ما قدرنا نجيب التقارير', _error!,
+                          action: Btn('حاول مرة ثانية', onTap: _load)),
+                    ])
+              : ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: _stats ? _statsList(report) : _days(report)),
+        ),
+      ]),
     );
   }
 
-  Widget _empty() => Padding(
-        padding: const EdgeInsets.only(top: 40),
-        child: Text('ما في رحلات بهالشهر', textAlign: TextAlign.center, style: ts(15, color: C.muted)),
+  Widget _empty() => const EmptyState(Icons.schedule_rounded, 'ما في رحلات بهالشهر', 'أول رحلة بتخلص، بتبين هون');
+
+  Widget _box(Widget child, {Color color = C.white, Color? border = C.line}) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Panel(color: color, border: border, padding: EdgeInsets.zero, child: child),
       );
 
-  Widget _box(Widget child, [Color color = C.bg]) => Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(14)),
-        clipBehavior: Clip.antiAlias,
-        child: Material(type: MaterialType.transparency, child: child),
-      );
-
-  Widget _row(String a, String b, [Color color = C.navy]) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(children: [
-          Expanded(child: Text(a, style: ts(14, color: color))),
-          Text(b, style: ts(14, weight: FontWeight.w800, color: color)),
-        ]),
-      );
+  Widget _tripTile(ReportTrip t) {
+    final last = t.stops.isEmpty ? null : t.stops.last.at;
+    Widget cell(String s, {bool head = false}) => SizedBox(
+          width: 56,
+          child: Text(s,
+              textAlign: TextAlign.center,
+              style: ts(14, weight: FontWeight.w800, color: head ? C.muted : C.ink)),
+        );
+    String time(DateTime? d) => d == null ? '–' : clock(d, period: false);
+    return _box(ExpansionTile(
+      shape: const Border(),
+      collapsedShape: const Border(),
+      iconColor: C.ink,
+      collapsedIconColor: C.ink,
+      tilePadding: const EdgeInsets.symmetric(horizontal: 14),
+      childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+      title: Text('${t.driver}، ${t.line}', style: ts(15, weight: FontWeight.w800, color: C.ink)),
+      subtitle: Text(
+          [
+            if (t.presentAt != null) 'حضر ${time(t.presentAt)}',
+            'بدأ ${time(t.startedAt)}',
+            last == null ? 'وما وصل ولا محطة' : 'آخر محطة ${time(last)}',
+          ].join('، '),
+          style: ts(13, color: C.muted)),
+      children: [
+        if (t.stops.isEmpty)
+          Text('ما تسجّلت ولا محطة', style: ts(13, color: C.muted))
+        else ...[
+          const Divider(height: 1, color: C.line),
+          Row(children: [const Spacer(), cell('وصول', head: true), cell('مغادرة', head: true)]),
+          for (final s in t.stops)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(children: [
+                Expanded(child: Text(s.name, style: ts(14, weight: FontWeight.w700, color: C.ink))),
+                cell(time(s.at)),
+                cell(time(s.leftAt)),
+              ]),
+            ),
+        ],
+      ],
+    ));
+  }
 
   /// الأحدث فوق، ومجمعة باليوم.
   List<Widget> _days(AdminReport r) {
@@ -156,37 +190,30 @@ class _ReportsScreenState extends State<ReportsScreen> {
       days.putIfAbsent(day(b.at), () => []).add(_box(
             Padding(
               padding: const EdgeInsets.all(14),
-              child: Text(
-                  '${b.driver}: الباص خرب، وبلّغ الساعة ${clock(b.at)}'
-                  '${b.fixedAt == null ? '' : '، وتصلّح الساعة ${clock(b.fixedAt!)}'}',
-                  style: ts(14, weight: FontWeight.w800, color: C.coralDark)),
+              child: Row(children: [
+                const Icon(Icons.warning_amber_rounded, color: C.red, size: 22),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                      '${b.driver}: عطل بالباص، بلّغ ${clock(b.at, period: false)}'
+                      '${b.fixedAt == null ? '' : '، وتصلّح ${clock(b.fixedAt!, period: false)}'}',
+                      style: ts(14, weight: FontWeight.w800, color: C.red)),
+                ),
+              ]),
             ),
-            C.rose,
+            color: C.redSoft,
+            border: null,
           ));
     }
     for (final t in r.trips) {
-      final last = t.stops.isEmpty ? null : t.stops.last.at;
-      days.putIfAbsent(day(t.startedAt), () => []).add(_box(ExpansionTile(
-            shape: const Border(),
-            collapsedShape: const Border(),
-            tilePadding: const EdgeInsets.symmetric(horizontal: 14),
-            childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-            title: Text('${t.driver}، ${t.line}', style: ts(15, weight: FontWeight.w800, color: C.navy)),
-            subtitle: Text(
-                'بدأت ${clock(t.startedAt)}، ${last == null ? 'وما وصل ولا محطة' : '${stationsCount(t.stops.length)}، آخرها ${clock(last)}'}',
-                style: ts(13, color: C.muted)),
-            children: [
-              for (final s in t.stops) _row(s.name, clock(s.at)),
-              if (t.stops.isEmpty) Text('ما تسجّلت ولا محطة', style: ts(13, color: C.muted)),
-            ],
-          )));
+      days.putIfAbsent(day(t.startedAt), () => []).add(_tripTile(t));
     }
     if (days.isEmpty) return [_empty()];
     final order = days.keys.toList()..sort((a, b) => b.compareTo(a));
     return [
       for (final d in order) ...[
         Padding(
-          padding: const EdgeInsets.only(top: 6, bottom: 6),
+          padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
           child: Text(dayName(d), style: ts(14, weight: FontWeight.w800, color: C.muted)),
         ),
         ...days[d]!,
@@ -197,33 +224,52 @@ class _ReportsScreenState extends State<ReportsScreen> {
   List<Widget> _statsList(AdminReport r) {
     final lines = lineStats(r.trips);
     final brokenDays = {for (final b in r.breakdowns) '${b.driver}|${b.at.toLocal().day}'}.length;
+    Widget figure(String n, String label, Color color) => Expanded(
+          child: Panel(
+            child: Column(children: [
+              Text(n, style: ts(30, weight: FontWeight.w800, color: color, height: 1.2)),
+              Text(label, style: ts(14, weight: FontWeight.w700, color: C.muted)),
+            ]),
+          ),
+        );
     return [
-      _box(Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(children: [
-          _row('عدد الرحلات', '${lines.fold(0, (n, l) => n + l.trips)}'),
-          _row('أيام خرب فيها الباص', '$brokenDays', brokenDays == 0 ? C.navy : C.coralDark),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Row(children: [
+          figure('${lines.fold(0, (n, l) => n + l.trips)}', 'عدد الرحلات', C.ink),
+          const SizedBox(width: 8),
+          figure('$brokenDays', 'أيام العطل', brokenDays == 0 ? C.ink : C.red),
         ]),
-      )),
+      ),
       if (lines.isEmpty) _empty(),
       for (final l in lines)
         _box(Padding(
           padding: const EdgeInsets.all(14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('${l.line}، ${l.driver}', style: ts(16, weight: FontWeight.w800, color: C.navy)),
-            Text(
-                'عدد الرحلات: ${l.trips}${l.average == null ? '' : '، الرحلة بتاخد بالعادة ${minutesText(l.average!)}'}',
+            Text('${l.line}، ${l.driver}', style: ts(16, weight: FontWeight.w800, color: C.ink)),
+            Text('رحلات: ${l.trips}${l.average == null ? '' : '، معدل المدة ${minutesText(l.average!)}'}',
                 style: ts(13, color: C.muted)),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             for (final s in l.stations) ...[
-              _row(s.name, minuteText(s.usualMinute)),
-              if (s.late > 0)
-                Text('تأخّر ${s.late} من ${s.visits}', style: ts(13, weight: FontWeight.w800, color: C.coralDark)),
+              const Divider(height: 1, color: C.line),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(s.name, style: ts(14, weight: FontWeight.w800, color: C.ink)),
+                      Text(s.late > 0 ? 'تأخر ${s.late} من ${s.visits}' : 'بوقته',
+                          style: ts(13, weight: FontWeight.w800, color: s.late > 0 ? C.red : C.green)),
+                    ]),
+                  ),
+                  Text(minuteText(s.usualMinute), style: ts(14, weight: FontWeight.w800, color: C.ink)),
+                ]),
+              ),
             ],
           ]),
         )),
-      Text('الوقت اللي جنب المحطة هو متى بيوصلها الباص بالعادة. «تأخّر» يعني وصلها بعد هالوقت بأكتر من 5 دقايق.',
-          style: ts(13, color: C.muted)),
+      Text('الوقت جنب المحطة هو وقت الوصول المعتاد. «تأخر» يعني وصل بعده بأكتر من ${kLateAfter.inMinutes} دقايق.',
+          textAlign: TextAlign.center, style: ts(13, color: C.muted)),
     ];
   }
 }

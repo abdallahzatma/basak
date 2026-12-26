@@ -46,6 +46,15 @@ abstract class Backend {
   /// الموظف ترك السواق: ما عاد يوصله إشعار.
   Future<void> riderPushOff(String riderToken);
 
+  /// متى بده الموظف إشعار، وقديش مشيه للمحطة.
+  Future<void> riderAlertSet(String riderToken, String alert, int walkMinutes);
+
+  /// السواق سجّل حضوره قبل [ago].
+  Future<void> driverPresent(String token, Duration ago);
+
+  /// رقم التواصل اللي بيشوفه الموظفين وقت العطل. فاضي يعني بدون.
+  Future<void> adminSetContact(String token, String phone);
+
   /// السواق فعّل أو وقّف رسائل SMS.
   Future<void> driverSmsState(String token, bool on);
 

@@ -45,7 +45,7 @@ object Alerts {
             PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = builder
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_stat_basak)
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(open)

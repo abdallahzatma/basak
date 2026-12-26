@@ -159,7 +159,11 @@ class DemoBackend implements Backend {
               'driver': d['name'],
               'line': line['name'],
               'started_at': t['started_at'],
-              'stops': [for (final e in events) {'name': name(line, e['station_id'] as String), 'at': e['at']}],
+              'stops': [
+                for (final e in events)
+                  {'name': name(line, e['station_id'] as String), 'at': e['at'], 'left_at': e['left_at']}
+              ],
+              'present_at': _presentToday(d),
             };
           }()
       ],
@@ -239,6 +243,40 @@ class DemoBackend implements Backend {
   Future<void> riderPushOff(String riderToken) async {
     _net();
     pushTokens.remove(riderToken);
+  }
+
+  /// للاختبارات: آخر اختيار إشعار لكل موظف.
+  final Map<String, (String, int)> alerts = {};
+
+  @override
+  Future<void> riderAlertSet(String riderToken, String alert, int walkMinutes) async {
+    _net();
+    alerts[riderToken] = (alert, walkMinutes);
+  }
+
+  @override
+  Future<void> driverPresent(String token, Duration ago) async {
+    _driver(token)['present_at'] = _now().subtract(ago).toUtc().toIso8601String();
+    await _save();
+  }
+
+  @override
+  Future<void> adminSetContact(String token, String phone) async {
+    _admin(token);
+    if (phone.isEmpty) {
+      _db.remove('contact_phone');
+    } else {
+      _db['contact_phone'] = phone;
+    }
+    await _save();
+  }
+
+  String? _presentToday(Map<String, dynamic> driver) {
+    final at = DateTime.tryParse(driver['present_at'] as String? ?? '')?.toLocal();
+    final now = _now();
+    return at != null && at.year == now.year && at.month == now.month && at.day == now.day
+        ? driver['present_at'] as String
+        : null;
   }
 
   @override
@@ -351,6 +389,7 @@ class DemoBackend implements Backend {
     final version = line['version'] as int;
     final broken = _brokenToday(d, trip);
     return RiderSnapshot(
+      contactPhone: _db['contact_phone'] as String?,
       smsOn: d['sms_on'] as bool?,
       smsListed: _sms.containsKey(riderToken),
       brokenAt: broken,
@@ -376,6 +415,7 @@ class DemoBackend implements Backend {
       smsStart: _text('sms_start'),
       smsBroken: _text('sms_broken'),
       reportMin: line['report_min'] as int?,
+      presentAt: DateTime.tryParse(_presentToday(d) ?? ''),
     );
   }
 
@@ -411,6 +451,11 @@ class DemoBackend implements Backend {
       if (events.any((x) => (x as Map)['station_id'] == e.stationId)) continue;
       events.add({'station_id': e.stationId, 'at': iso(e.ago)});
     }
+    for (final departure in batch.departures) {
+      for (final x in events.cast<Map>()) {
+        if (x['station_id'] == departure.stationId) x['left_at'] ??= iso(departure.ago);
+      }
+    }
     final p = batch.position;
     if (p != null) {
       final at = iso(p.ago);
@@ -428,12 +473,17 @@ class DemoBackend implements Backend {
       'sms_start': _text('sms_start'),
       'sms_broken': _text('sms_broken'),
       'lines': _list('lines'),
+      'contact_phone': _db['contact_phone'],
       'drivers': [
         for (final d in _list('drivers'))
           {
             ...d,
             'line_name': _line(d['line_id'] as String)['name'],
             'on_road': _latestTrip(d['id'] as String) != null && _latestTrip(d['id'] as String)!['ended_at'] == null,
+            'present_at': _presentToday(d),
+            'last_start': _latestTrip(d['id'] as String)?['started_at'],
+            'last_station_id': (_latestTrip(d['id'] as String)?['events'] as List?)?.lastOrNull?['station_id'],
+            'last_at': (_latestTrip(d['id'] as String)?['events'] as List?)?.lastOrNull?['at'],
           }
       ],
     });

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- أيقونة الإشعارات: حرف الباء طريق. أندرويد بيلونها لحاله. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="80"
+    android:viewportHeight="80">
+    <group android:translateX="-10" android:translateY="-16">
+        <path android:pathData="M78,37 C80,55 68,61 50,61 C32,61 20,55 22,37" android:strokeColor="#FFFFFF" android:strokeWidth="9" android:strokeLineCap="round" />
+        <path android:fillColor="#FFFFFF" android:pathData="M69,33 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0" />
+        <path android:fillColor="#FFFFFF" android:pathData="M13,33 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0" />
+        <path android:fillColor="#FFFFFF" android:pathData="M40,80 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0" />
+    </group>
+</vector>

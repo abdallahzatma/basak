@@ -2,24 +2,24 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../app_state.dart';
-import '../art/scenes.dart';
 import '../backend/backend.dart';
 import '../core/arabic.dart';
+import '../core/phone.dart';
+import '../core/smart.dart';
 import '../core/sms_text.dart';
 import '../driver/location_source.dart';
 import '../models.dart';
 import '../theme.dart';
-import '../widgets/common.dart';
 import '../widgets/kit.dart';
 import '../widgets/map_tiles.dart';
-import 'pick_stop.dart';
+import '../widgets/now_line.dart';
+import '../widgets/road.dart';
 import 'reports_screen.dart';
 
 /// بينفذ طلب للسيرفر وبيعرض رسالة إذا فشل.
@@ -41,22 +41,6 @@ Future<bool> _run(BuildContext context, AppState state, Future<void> Function() 
   }
   return false;
 }
-
-Future<bool> _confirm(BuildContext context, String title, String action) async =>
-    await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title, style: ts(18, weight: FontWeight.w700)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('لأ')),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(action, style: const TextStyle(color: C.coralDark)),
-          ),
-        ],
-      ),
-    ) ??
-    false;
 
 class AdminShell extends StatefulWidget {
   const AdminShell({super.key, required this.state});
@@ -135,14 +119,12 @@ class _AdminShellState extends State<AdminShell> {
     final name = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('خط جديد', style: ts(18, weight: FontWeight.w700)),
-        content: TextField(controller: name, autofocus: true, decoration: const InputDecoration(hintText: 'اسم الخط')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('ضيف')),
-        ],
-      ),
+      builder: (context) => AppDialog(title: 'خط جديد', children: [
+        TextField(controller: name, autofocus: true, decoration: const InputDecoration(hintText: 'اسم الخط')),
+      ], actions: [
+        Btn('ضيف', height: 48, size: 15, onTap: () => Navigator.pop(context, true)),
+        Btn('إلغاء', kind: Kind.soft, height: 48, size: 15, onTap: () => Navigator.pop(context, false)),
+      ]),
     );
     if (ok == true && name.text.trim().isNotEmpty) {
       await _change(() => state.backend.adminAddLine(_token, name.text.trim()));
@@ -167,141 +149,230 @@ class _AdminShellState extends State<AdminShell> {
   @override
   Widget build(BuildContext context) {
     final data = _data;
-    if (data == null) {
-      return Scaffold(
-        backgroundColor: C.white,
-        body: Center(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text('عم نحمّل...', style: ts(16, color: C.muted)),
-            TextLink('جرّب كمان مرة', onTap: _load),
-            TextLink('تسجيل الخروج', onTap: state.logout),
-          ]),
-        ),
-      );
-    }
     return PopScope(
       canPop: _tab == 0,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) setState(() => _tab = 0);
       },
-      child: _tab == 0 ? _drivers(data) : _stations(data),
+      child: Scaffold(
+        backgroundColor: C.bg,
+        body: SafeArea(
+          bottom: false,
+          child: data == null
+              ? _loadingView()
+              : AnimatedSwitcher(
+                  duration: anim(context, 250),
+                  child: KeyedSubtree(
+                    key: ValueKey(_tab),
+                    child: switch (_tab) {
+                      0 => _drivers(data),
+                      1 => _stations(data),
+                      2 => ReportsScreen(state: state),
+                      _ => SmsTextsScreen(
+                          state: state,
+                          start: data.smsStart,
+                          broken: data.smsBroken,
+                          contact: data.contactPhone,
+                          onSaved: () => unawaited(_load(quiet: true))),
+                    },
+                  ),
+                ),
+        ),
+        bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0 ? null : _Nav(tab: _tab, onTab: (i) => setState(() => _tab = i)),
+      ),
     );
   }
 
-  Widget _drivers(AdminOverview data) {
-    final onRoad = data.drivers.where((d) => d.onRoad).length;
-    return Scaffold(
-      backgroundColor: C.white,
-      body: Column(children: [
-        Expanded(
-          child: SafeArea(
-            bottom: false,
-            child: Column(children: [
-              const PageHeader('السواقين'),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-                child: Wrap(spacing: 8, runSpacing: 6, children: [
-                  Tag('المحطات', background: C.bg, size: 14, onTap: () => setState(() => _tab = 1)),
-                  Tag('التقارير', background: C.bg, size: 14, onTap: () => Navigator.of(context)
-                      .push(MaterialPageRoute<void>(builder: (_) => ReportsScreen(state: state)))),
-                  Tag('نصوص الرسائل', background: C.bg, size: 14, onTap: () => _editSms(data)),
-                ]),
-              ),
-              Expanded(
-                child: RefreshIndicator(
-                  onRefresh: _load,
-                  child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 12), children: [
-                    StatusLine(
-                      onRoad == 0
-                          ? 'ولا باص طالع هلأ'
-                          : onRoad == 1
-                              ? 'في سواق واحد على الطريق هلأ'
-                              : onRoad == 2
-                                  ? 'في سواقين على الطريق هلأ'
-                                  : 'في $onRoad ${onRoad <= 10 ? 'سواقين' : 'سواق'} على الطريق هلأ',
-                      dot: onRoad == 0 ? C.line : C.teal,
-                    ),
-                    for (final d in data.drivers) ...[const SizedBox(height: 10), _driverCard(d)],
-                    const SizedBox(height: 6),
-                    Center(child: TextLink('تسجيل الخروج', onTap: state.logout)),
+  Widget _loadingView() => ListView(padding: const EdgeInsets.all(16), children: [
+        const AppHeader('السواقين', logo: true),
+        for (var i = 0; i < 3; i++)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 10),
+            child: Panel(
+              child: Row(children: [
+                Skeleton(width: 44, height: 44),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Skeleton(width: 120),
+                    SizedBox(height: 10),
+                    Skeleton(width: 80, height: 12),
                   ]),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-                child: BigButton('ضيف سواق', color: C.navy, textColor: C.white, onTap: _addDriver),
-              ),
+                Skeleton(width: 70),
+              ]),
+            ),
+          ),
+        const SizedBox(height: 8),
+        Text('عم نحمّل...', textAlign: TextAlign.center, style: ts(15, weight: FontWeight.w700, color: C.muted)),
+        LinkText('حاول مرة ثانية', onTap: _load),
+        LinkText('تسجيل الخروج', onTap: state.logout),
+      ]);
+
+  static bool _today(DateTime? t) {
+    final l = t?.toLocal();
+    final now = DateTime.now();
+    return l != null && l.year == now.year && l.month == now.month && l.day == now.day;
+  }
+
+  /// سواق ما بدأ بموعده، أو متأخر: «محتاج انتباهك».
+  List<(String, bool)> _attention(AdminOverview data) {
+    final now = DateTime.now();
+    final minute = now.hour * 60 + now.minute;
+    final out = <(String, bool)>[];
+    for (final d in data.drivers) {
+      final line = data.lines.where((l) => l.id == d.lineId).firstOrNull;
+      if (line == null || line.stations.isEmpty) continue;
+      final first = line.stations.first;
+      final leave = first.depart ?? first.arrive;
+      if (!d.onRoad) {
+        if (leave != null && minute > leave + kLateMinutes && minute - leave <= 90 && !_today(d.lastStart)) {
+          out.add(('${d.name} ما بدأ، وموعده ${clockMinutes(leave).split(' ').first}', true));
+        }
+        continue;
+      }
+      final station = line.stations.where((s) => s.id == d.lastStationId).firstOrNull;
+      final late = station == null || d.lastAt == null ? null : lateMinutes(station, d.lastAt!);
+      if (late != null && late >= kLateMinutes) out.add(('${d.name} ${lateText(late)}', false));
+    }
+    out.sort((a, b) => a.$2 == b.$2 ? 0 : (a.$2 ? -1 : 1));
+    return out;
+  }
+
+  Widget _drivers(AdminOverview data) {
+    final attention = _attention(data);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      AppHeader('السواقين',
+          logo: true, trailing: SquareButton(Icons.logout_rounded, tooltip: 'تسجيل الخروج', onTap: state.logout)),
+      Expanded(
+        child: RefreshIndicator(
+          onRefresh: _load,
+          child: data.drivers.isEmpty
+              ? ListView(children: const [
+                  EmptyState(Icons.group_outlined, 'لسا ما في سواقين', 'ضيف أول سواق، وبيطلعلك رمز دخوله وكود الموظفين'),
+                ])
+              : ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), children: [
+                  const NowLine(),
+                  const SizedBox(height: 6),
+                  if (attention.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      margin: const EdgeInsets.only(bottom: 10),
+                      decoration: BoxDecoration(color: C.mustSoft, borderRadius: BorderRadius.circular(14)),
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        const Icon(Icons.warning_amber_rounded, color: C.amber, size: 22),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            for (final (text, missed) in attention)
+                              Text(text, style: ts(15, weight: FontWeight.w800, color: missed ? C.ink : C.amber)),
+                          ]),
+                        ),
+                      ]),
+                    ),
+                  for (final d in data.drivers) ...[_driverCard(data, d), const SizedBox(height: 10)],
+                ]),
+        ),
+      ),
+      Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 8), child: Btn('ضيف سواق', onTap: _addDriver)),
+    ]);
+  }
+
+  Widget _driverCard(AdminOverview data, AdminDriver d) {
+    final line = data.lines.where((l) => l.id == d.lineId).firstOrNull;
+    final report = line?.reportMin;
+    final (status, fg, bg) = d.onRoad
+        ? ('بالطريق', C.green, C.greenSoft)
+        : _today(d.lastStart)
+            ? ('خلص', C.navy, C.bg)
+            : ('ما بدأ', C.muted, C.bg);
+    Widget action(IconData icon, String tooltip, VoidCallback onTap) => IconButton(
+          tooltip: tooltip,
+          visualDensity: VisualDensity.compact,
+          icon: Icon(icon, color: C.muted, size: 20),
+          onPressed: onTap,
+        );
+    return Panel(
+      padding: const EdgeInsets.fromLTRB(14, 12, 8, 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            width: 44,
+            height: 44,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: d.onRoad ? C.greenSoft : C.bg, borderRadius: BorderRadius.circular(14)),
+            child: ExcludeSemantics(child: BusGlyph(color: d.onRoad ? C.must : const Color(0xFFD5D7DF))),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(d.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(17, weight: FontWeight.w800, color: C.ink)),
+              Text(d.lineName, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(13, color: C.muted)),
+              const SizedBox(height: 4),
+              Pill(status, background: bg, foreground: fg, size: 12, height: 26),
             ]),
           ),
+          const SizedBox(width: 8),
+          Padding(
+            padding: const EdgeInsets.only(left: 6),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text('كود الموظفين', style: ts(11, color: C.muted)),
+              Text(d.employeeCode, textDirection: TextDirection.ltr, style: ts(16, weight: FontWeight.w800, color: C.ink)),
+              Text(d.phone, textDirection: TextDirection.ltr, style: ts(12, color: C.muted)),
+            ]),
+          ),
+        ]),
+        Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+          action(Icons.key_rounded, 'رمز دخول جديد لـ ${d.name}', () => _resetCode(d)),
+          action(Icons.delete_outline_rounded, 'احذف ${d.name}', () async {
+            if (await askDialog(context,
+                title: 'تحذف ${d.name}؟', body: 'ورح ينمسح سجل رحلاته من التقارير.', ok: 'احذف')) {
+              await _change(() => state.backend.adminDeleteDriver(_token, d.id));
+            }
+          }),
+        ]),
+        const Divider(height: 1, color: C.line),
+        Padding(
+          padding: const EdgeInsets.only(top: 8, left: 6, bottom: 4),
+          child: Row(children: [
+            Expanded(
+              child: Text(report == null ? 'دوامه: ما تحدد' : 'دوامه ${clockMinutes(report).split(' ').first}',
+                  style: ts(14, weight: FontWeight.w700, color: C.muted)),
+            ),
+            Text(d.presentAt == null ? 'لسا ما سجّل حضور' : 'حضر ${clock(d.presentAt!, period: false)}',
+                style: ts(14, weight: FontWeight.w800, color: d.presentAt == null ? C.amber : C.green)),
+          ]),
         ),
-        const ArtFooter(),
       ]),
     );
   }
 
-  Future<void> _editSms(AdminOverview data) async {
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => SmsTextsScreen(state: state, start: data.smsStart, broken: data.smsBroken)));
-    if (mounted) await _load();
-  }
-
-  Widget _driverCard(AdminDriver d) => Container(
-        padding: const EdgeInsetsDirectional.fromSTEB(10, 10, 4, 10),
-        decoration: BoxDecoration(color: C.bg, borderRadius: BorderRadius.circular(14)),
-        child: Row(children: [
-          ExcludeSemantics(child: SvgPicture.string(miniBus(parked: !d.onRoad), width: 72, height: 38)),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(d.name, style: ts(16, weight: FontWeight.w800, color: C.navy)),
-              Text(d.lineName, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(13, color: C.muted)),
-              Text(d.phone, textDirection: TextDirection.ltr, style: ts(13, color: C.muted)),
-              Text(d.onRoad ? 'على الطريق' : 'مش طالع هلأ',
-                  style: ts(13, weight: FontWeight.w800, color: d.onRoad ? C.teal : C.muted)),
-            ]),
-          ),
-          Column(children: [
-            Text('كود الموظفين', style: ts(12, color: C.muted)),
-            Text(d.employeeCode,
-                textDirection: TextDirection.ltr, style: ts(16, weight: FontWeight.w800, color: C.navy).copyWith(letterSpacing: 1.5)),
-          ]),
-          IconButton(
-            tooltip: 'رمز دخول جديد لـ ${d.name}',
-            icon: const Icon(Icons.key_rounded, color: C.muted, size: 21),
-            onPressed: () => _resetCode(d),
-          ),
-          IconButton(
-            tooltip: 'احذف ${d.name}',
-            icon: const Icon(Icons.delete_outline_rounded, color: C.muted, size: 21),
-            onPressed: () async {
-              if (await _confirm(context, 'بدك تحذف ${d.name}؟ رحلاته كلها رح تنمسح من التقارير.', 'احذف')) {
-                await _change(() => state.backend.adminDeleteDriver(_token, d.id));
-              }
-            },
-          ),
-        ]),
-      );
-
   Future<void> _resetCode(AdminDriver d) async {
-    if (!await _confirm(context, 'رمز دخول جديد لـ ${d.name}؟ القديم ببطل، ولازم يدخل من جديد.', 'اعمل رمز')) return;
+    if (!await askDialog(context,
+        title: 'رمز دخول جديد لـ ${d.name}؟',
+        body: 'القديم ببطل، ولازم يدخل من جديد.',
+        ok: 'اعمل رمز',
+        kind: Kind.primary)) {
+      return;
+    }
     String? code;
     await _change(() async => code = await state.backend.adminResetCode(_token, d.id));
     if (code == null || !mounted) return;
     await showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('رمز ${d.name} الجديد', style: ts(18, weight: FontWeight.w800, color: C.navy)),
-        content: Text(code!,
+      builder: (context) => AppDialog(title: 'رمز ${d.name} الجديد', children: [
+        Text(code!,
             textAlign: TextAlign.center,
             textDirection: TextDirection.ltr,
-            style: ts(34, weight: FontWeight.w800, color: C.navy).copyWith(letterSpacing: 6)),
-        actions: [
-          TextButton(
-              onPressed: () => unawaited(SharePlus.instance.share(ShareParams(text: 'رمز دخولك بتطبيق باصك: $code'))),
-              child: const Text('ابعته')),
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('تمام')),
-        ],
-      ),
+            style: ts(34, weight: FontWeight.w800, color: C.ink).copyWith(letterSpacing: 6)),
+      ], actions: [
+        Btn('ابعته',
+            kind: Kind.brand,
+            height: 48,
+            size: 15,
+            onTap: () => unawaited(SharePlus.instance.share(ShareParams(text: 'رمز دخولك بتطبيق باصك: $code')))),
+        Btn('تمام', kind: Kind.soft, height: 48, size: 15, onTap: () => Navigator.pop(context)),
+      ]),
     );
   }
 
@@ -327,103 +398,164 @@ class _AdminShellState extends State<AdminShell> {
   Widget _stations(AdminOverview data) {
     final line = _line;
     final stations = line?.stations ?? const <Station>[];
-    return Scaffold(
-      backgroundColor: C.white,
-      body: SafeArea(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          PageHeader(line == null ? 'المحطات' : 'محطات ${line.name}', onBack: () => setState(() => _tab = 0)),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(children: [
-              for (final l in data.lines) ...[
-                Tag(l.name,
-                    size: 14,
-                    background: l.id == line?.id ? C.navy : C.bg,
-                    foreground: l.id == line?.id ? C.white : C.navy,
-                    onTap: () => setState(() => _lineId = l.id)),
-                const SizedBox(width: 8),
-              ],
-              Tag('+ خط جديد', size: 14, background: C.bg, onTap: _addLine),
+    Widget chip(String label, bool on, VoidCallback onTap) => Padding(
+          padding: const EdgeInsetsDirectional.only(end: 8),
+          child: Press(
+            radius: 20,
+            color: on ? C.ink : C.white,
+            side: BorderSide(color: on ? C.ink : C.line),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              child: Text(label, style: ts(14, weight: FontWeight.w800, color: on ? C.white : C.ink)),
+            ),
+          ),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const AppHeader('المحطات', logo: true),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(children: [
+          for (final l in data.lines) chip(l.name, l.id == line?.id, () => setState(() => _lineId = l.id)),
+          chip('+ خط جديد', false, _addLine),
+        ]),
+      ),
+      if (line != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 16, 0),
+          child: Row(children: [
+            Expanded(child: Text('وقت حضور السواق', style: ts(14, weight: FontWeight.w800, color: C.ink))),
+            Pill(line.reportMin == null ? 'حدّده' : clockMinutes(line.reportMin!),
+                background: C.white, size: 14, onTap: () => _setReport(line)),
+          ]),
+        ),
+      if (stations.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
+          child: Text('من الانطلاق لمقر العمل. اسحب عشان ترتّب', style: ts(14, color: C.muted)),
+        ),
+      Expanded(
+        child: stations.isEmpty
+            ? ListView(children: const [
+                EmptyState(Icons.place_outlined, 'لسا ما في محطات', 'ضيف أول محطة، وبعدها رتّبهم من الانطلاق لمقر العمل'),
+              ])
+            : ReorderableListView.builder(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                buildDefaultDragHandles: false,
+                itemCount: stations.length,
+                onReorderItem: (from, to) => _reorder(stations, from, to),
+                itemBuilder: (context, i) => _stationRow(i, stations, key: ValueKey(stations[i].id)),
+              ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+        child: Btn('ضيف محطة', onTap: line == null ? null : () => _addStation(line)),
+      ),
+    ]);
+  }
+
+  Widget _stationRow(int i, List<Station> stations, {required Key key}) {
+    final s = stations[i];
+    final end = i == stations.length - 1 && stations.length > 1;
+    Widget action(IconData icon, String tooltip, VoidCallback onTap) => IconButton(
+          tooltip: tooltip,
+          visualDensity: VisualDensity.compact,
+          icon: Icon(icon, color: C.ink, size: 20),
+          onPressed: onTap,
+        );
+    return Padding(
+      key: key,
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Panel(
+        radius: 16,
+        padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 4, 4).resolve(TextDirection.rtl),
+        child: Row(children: [
+          Container(
+            width: 18,
+            height: 18,
+            decoration: BoxDecoration(
+                color: end ? C.must : C.white, shape: BoxShape.circle, border: Border.all(color: C.road, width: 3)),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(16, weight: FontWeight.w800, color: C.ink)),
+              if (end) Text('مقر العمل', style: ts(13, weight: FontWeight.w800, color: C.green)),
+              if (scheduleText(s.arrive, s.depart) case final times?)
+                FittedBox(fit: BoxFit.scaleDown, child: Text(times, style: ts(13, color: C.muted))),
             ]),
           ),
-          if (line != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Row(children: [
-                Expanded(child: Text('وقت حضور السواق', style: ts(14, weight: FontWeight.w800, color: C.navy))),
-                Tag(line.reportMin == null ? 'حدّده' : clockMinutes(line.reportMin!),
-                    size: 14, background: C.bg, onTap: () => _setReport(line)),
-              ]),
+          action(Icons.edit_outlined, 'عدّل ${s.name}', () => _addStation(_line!, s)),
+          action(Icons.delete_outline_rounded, 'احذف ${s.name}', () async {
+            if (await askDialog(context, title: 'تحذف ${s.name}؟', body: 'بتنشال من الخط ومن عند الموظفين.', ok: 'احذف')) {
+              await _change(() => state.backend.adminDeleteStation(_token, s.id));
+            }
+          }),
+          ReorderableDragStartListener(
+            index: i,
+            child: Semantics(
+              label: 'اسحب ${s.name}',
+              child: const Padding(padding: EdgeInsets.all(10), child: Icon(Icons.drag_handle_rounded, color: C.muted)),
             ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
-            child: Text(
-                stations.isEmpty ? 'لسا ما في محطات. ضيف أول محطة' : 'مرتّبة من أول الخط لآخره. اسحب المحطة لتغيّر مكانها بالترتيب',
-                style: ts(13, color: C.muted)),
-          ),
-          Expanded(
-            child: ReorderableListView.builder(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              buildDefaultDragHandles: false,
-              itemCount: stations.length,
-              onReorderItem: (from, to) => _reorder(stations, from, to),
-              itemBuilder: (context, i) => StopRow(
-                key: ValueKey(stations[i].id),
-                first: i == 0,
-                last: i == stations.length - 1,
-                mine: i == stations.length - 1,
-                child: _stationRow(i, stations),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-            child: BigButton('ضيف محطة', color: C.navy, textColor: C.white, onTap: line == null ? null : () => _addStation(line)),
           ),
         ]),
       ),
     );
   }
+}
 
-  Widget _stationRow(int i, List<Station> stations) {
-    final s = stations[i];
-    return Container(
-      padding: const EdgeInsetsDirectional.fromSTEB(14, 2, 6, 2),
-      decoration: BoxDecoration(color: C.bg, borderRadius: BorderRadius.circular(14)),
-      child: Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(16, weight: FontWeight.w800, color: C.navy)),
-            if (i == stations.length - 1 && stations.length > 1)
-              Text('مقر العمل', style: ts(13, weight: FontWeight.w800, color: C.teal)),
-            if (scheduleText(s.arrive, s.depart) case final times?) Text(times, style: ts(13, color: C.muted)),
+/// شريط التنقل العايم.
+class _Nav extends StatelessWidget {
+  const _Nav({required this.tab, required this.onTab});
+
+  final int tab;
+  final ValueChanged<int> onTab;
+
+  static const _items = [
+    ('السواقين', Icons.group_outlined),
+    ('المحطات', Icons.add_road_rounded),
+    ('التقارير', Icons.bar_chart_rounded),
+    ('الرسائل', Icons.sms_outlined),
+  ];
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(color: C.navy, borderRadius: BorderRadius.circular(28)),
+          child: Row(children: [
+            for (final (i, (label, icon)) in _items.indexed)
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  selected: i == tab,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => onTab(i),
+                    child: AnimatedContainer(
+                      duration: anim(context, 220),
+                      curve: Curves.easeOut,
+                      height: 58,
+                      decoration: BoxDecoration(
+                          color: C.white.withValues(alpha: i == tab ? 1 : 0), borderRadius: BorderRadius.circular(22)),
+                      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        Icon(icon, size: 24, color: i == tab ? C.navy : const Color(0xFFC9C8EE)),
+                        Text(label,
+                            maxLines: 1,
+                            style: ts(13,
+                                weight: i == tab ? FontWeight.w800 : FontWeight.w500,
+                                color: i == tab ? C.navy : const Color(0xFFC9C8EE),
+                                height: 1.3)),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
           ]),
         ),
-        IconButton(
-          tooltip: 'عدّل ${s.name}',
-          icon: const Icon(Icons.edit_location_alt_outlined, color: C.navy, size: 21),
-          onPressed: () => _addStation(_line!, s),
-        ),
-        IconButton(
-          tooltip: 'احذف ${s.name}',
-          icon: const Icon(Icons.delete_outline_rounded, color: C.muted, size: 21),
-          onPressed: () async {
-            if (await _confirm(context, 'بدك تحذف «${s.name}»؟', 'احذف')) {
-              await _change(() => state.backend.adminDeleteStation(_token, s.id));
-            }
-          },
-        ),
-        ReorderableDragStartListener(
-          index: i,
-          child: Semantics(
-            label: 'اسحب ${s.name}',
-            child: const Padding(padding: EdgeInsets.all(12), child: Icon(Icons.drag_handle_rounded, color: C.muted)),
-          ),
-        ),
-      ]),
-    );
-  }
+      );
 }
 
 class AddDriverScreen extends StatefulWidget {
@@ -435,7 +567,6 @@ class AddDriverScreen extends StatefulWidget {
   @override
   State<AddDriverScreen> createState() => _AddDriverScreenState();
 }
-
 class _AddDriverScreenState extends State<AddDriverScreen> {
   final _name = TextEditingController();
   final _phone = TextEditingController();
@@ -470,41 +601,33 @@ class _AddDriverScreenState extends State<AddDriverScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => ArtPage(
-        header: PageHeader('سواق جديد', onBack: () => Navigator.pop(context)),
+  Widget build(BuildContext context) => AppPage(
+        header: AppHeader('سواق جديد', onBack: () => Navigator.pop(context)),
+        bottom: Btn(_busy ? 'لحظة...' : 'ضيف', onTap: _busy ? null : _save),
         children: [
           Labeled('اسم السواق', TextField(key: const Key('driver-name'), controller: _name, textInputAction: TextInputAction.next)),
           const SizedBox(height: 14),
           Labeled('رقم موبايله', DigitsField(key: const Key('driver-phone'), controller: _phone, hint: '05X XXX XXXX', maxLength: 15)),
           const SizedBox(height: 16),
-          Text('على أي خط؟', style: ts(13, weight: FontWeight.w700, color: C.muted)),
+          Text('أي خط؟', style: ts(13, weight: FontWeight.w700, color: C.muted)),
           for (final l in widget.lines) ...[
             const SizedBox(height: 8),
-            Material(
+            Press(
               color: C.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: BorderSide(color: l.id == _lineId ? C.navy : C.line, width: 2),
-              ),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(14),
-                onTap: () => setState(() => _lineId = l.id),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  child: Row(children: [
-                    Expanded(
-                      child: Text('${l.name} (${stationsCount(l.stations.length)})',
-                          style: ts(15, weight: FontWeight.w800, color: C.navy)),
-                    ),
-                    if (l.id == _lineId) const Icon(Icons.check_rounded, color: C.navy),
-                  ]),
-                ),
+              side: BorderSide(color: l.id == _lineId ? C.ink : C.line, width: 2),
+              onTap: () => setState(() => _lineId = l.id),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                child: Row(children: [
+                  Expanded(
+                    child: Text('${l.name} (${stationsCount(l.stations.length)})',
+                        style: ts(15, weight: FontWeight.w800, color: C.ink)),
+                  ),
+                  if (l.id == _lineId) const Icon(Icons.check_rounded, color: C.ink),
+                ]),
               ),
             ),
           ],
-          const Spacer(),
-          const SizedBox(height: 16),
-          BigButton(_busy ? 'لحظة...' : 'ضيف', color: C.navy, textColor: C.white, onTap: _busy ? null : _save),
         ],
       );
 }
@@ -519,45 +642,52 @@ class DriverCodesScreen extends StatelessWidget {
 
   Widget _actions(BuildContext context, String title, String code) => Row(children: [
         Expanded(
-          child: BigButton('انسخ', color: C.bg, height: 46, onTap: () {
+          child: Btn('ابعته',
+              kind: Kind.brand,
+              height: 46,
+              size: 15,
+              onTap: () => unawaited(SharePlus.instance.share(ShareParams(text: '$title بتطبيق باصك: $code')))),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Btn('انسخ', kind: Kind.ghost, height: 46, size: 15, onTap: () {
             unawaited(Clipboard.setData(ClipboardData(text: code)));
             toast(context, 'نسخنا');
           }),
         ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: BigButton('ابعته',
-              height: 46, onTap: () => unawaited(SharePlus.instance.share(ShareParams(text: '$title بتطبيق باصك: $code')))),
-        ),
       ]);
 
+  Widget _card(List<Widget> children) => Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(color: C.bg, borderRadius: BorderRadius.circular(20)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+      );
+
   @override
-  Widget build(BuildContext context) => ArtPage(
-        header: PageHeader('ضفنا $name', onBack: () => Navigator.pop(context)),
-        footer: MediaQuery.sizeOf(context).height >= 700,
+  Widget build(BuildContext context) => AppPage(
+        header: AppHeader('انضم $name', subtitle: lineName, onBack: () => Navigator.pop(context)),
+        bottom: Btn('تمام', onTap: () => Navigator.pop(context)),
         children: [
-          Text('$lineName. ابعت رمز الدخول للسواق هلأ، لأنه ما رح يبين مرة تانية',
-              textAlign: TextAlign.center, style: ts(13, weight: FontWeight.w700, color: C.muted)),
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            decoration: BoxDecoration(color: C.bg, borderRadius: BorderRadius.circular(14)),
-            child: Text(codes.loginCode,
+          _card([
+            Text('رمز دخول السواق', textAlign: TextAlign.center, style: ts(16, weight: FontWeight.w800, color: C.ink)),
+            Text('إله لحاله، وما رح يظهر مرة تانية',
+                textAlign: TextAlign.center, style: ts(13, weight: FontWeight.w800, color: C.red)),
+            const SizedBox(height: 8),
+            Text(codes.loginCode,
                 textAlign: TextAlign.center,
                 textDirection: TextDirection.ltr,
-                style: ts(34, weight: FontWeight.w800, color: C.navy).copyWith(letterSpacing: 8)),
-          ),
-          const SizedBox(height: 8),
-          _actions(context, 'رمز دخول السواق', codes.loginCode),
-          const SizedBox(height: 20),
-          Text('كود الموظفين', textAlign: TextAlign.center, style: ts(15, weight: FontWeight.w800, color: C.navy)),
-          const SizedBox(height: 8),
-          CodeTiles(codes.employeeCode),
-          const SizedBox(height: 10),
-          _actions(context, 'كود الموظفين', codes.employeeCode),
-          const Spacer(),
-          const SizedBox(height: 16),
-          BigButton('تمام', color: C.navy, textColor: C.white, onTap: () => Navigator.pop(context)),
+                style: ts(34, weight: FontWeight.w800, color: C.ink).copyWith(letterSpacing: 8)),
+            const SizedBox(height: 10),
+            _actions(context, 'رمز دخول السواق', codes.loginCode),
+          ]),
+          const SizedBox(height: 14),
+          _card([
+            Text('كود الموظفين', textAlign: TextAlign.center, style: ts(16, weight: FontWeight.w800, color: C.ink)),
+            const SizedBox(height: 10),
+            CodeTiles(codes.employeeCode),
+            const SizedBox(height: 12),
+            _actions(context, 'كود الموظفين', codes.employeeCode),
+          ]),
         ],
       );
 }
@@ -607,8 +737,8 @@ class _AddStationScreenState extends State<AddStationScreen> {
   }
 
   Widget _timeTag(String label, int? value, bool arrive) => Expanded(
-        child: Tag(value == null ? label : '$label ${clockMinutes(value)}',
-            size: 13, background: C.bg, onTap: () => _pickTime(arrive)),
+        child: Btn(value == null ? label : '$label ${clockMinutes(value)}',
+            kind: value == null ? Kind.ghost : Kind.soft, height: 44, size: 13, onTap: () => _pickTime(arrive)),
       );
 
   final _client = tileClient();
@@ -638,38 +768,39 @@ class _AddStationScreenState extends State<AddStationScreen> {
   /// المفتاح بيكتبه صاحب التطبيق بنفسه، وبضل على هالموبايل.
   Future<void> _askKey() async {
     final field = TextEditingController(text: _esriKey);
+    Widget step(int n, String text) => Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            CircleAvatar(radius: 13, backgroundColor: C.mustSoft, child: Text('$n', style: ts(13, weight: FontWeight.w800, color: C.ink))),
+            const SizedBox(width: 10),
+            Expanded(child: Text(text, style: ts(14, weight: FontWeight.w700, color: C.ink))),
+          ]),
+        );
     final key = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('صور الأقمار الصناعية', style: ts(18, weight: FontWeight.w800, color: C.navy)),
-        content: SingleChildScrollView(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-            Text(
-                'الصور من شركة Esri، ومجانية للاستعمال العادي. بدها مفتاح من حسابك:\n'
-                '١. افتح location.arcgis.com واعمل حساب مجاني.\n'
-                '٢. اعمل API key وعلّم صلاحيات Basemaps.\n'
-                '٣. الصقه هون. المفتاح بضل على موبايلك بس.',
-                style: ts(14)),
-            const SizedBox(height: 10),
-            TextField(
-              key: const Key('esri-key'),
-              controller: field,
-              autocorrect: false,
-              textDirection: TextDirection.ltr,
-              decoration: const InputDecoration(hintText: 'API key'),
-            ),
-          ]),
+      builder: (context) => AppDialog(title: 'صور الأقمار الصناعية', children: [
+        Text('من شركة Esri، ومجانية للاستعمال العادي. بدها مفتاح من حسابك:', style: ts(14, color: C.muted)),
+        step(1, 'افتح location.arcgis.com واعمل حساب'),
+        step(2, 'اعمل API key بصلاحية Basemaps'),
+        step(3, 'الصقه هون. بضل على هالموبايل بس'),
+        const SizedBox(height: 12),
+        TextField(
+          key: const Key('esri-key'),
+          controller: field,
+          autocorrect: false,
+          textDirection: TextDirection.ltr,
+          decoration: const InputDecoration(hintText: 'API key'),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
-          TextButton(onPressed: () => Navigator.pop(context, field.text.trim()), child: const Text('احفظ')),
-        ],
-      ),
+      ], actions: [
+        Btn('احفظ', height: 48, size: 15, onTap: () => Navigator.pop(context, field.text.trim())),
+        Btn('إلغاء', kind: Kind.soft, height: 48, size: 15, onTap: () => Navigator.pop(context)),
+      ]),
     );
     if (key == null) return;
     await widget.state.prefs.setString('esri_key', key);
     if (key.isEmpty && mounted) setState(() => _satellite = false);
   }
+
   bool _busy = false;
   bool _locating = false;
 
@@ -786,7 +917,7 @@ class _AddStationScreenState extends State<AddStationScreen> {
                       ),
                     MarkerLayer(markers: [
                       for (final s in widget.line.stations.where((s) => s.id != widget.station?.id))
-                        Marker(point: LatLng(s.lat, s.lng), width: 22, height: 22, child: const Icon(Icons.circle, size: 16, color: C.navy)),
+                        Marker(point: LatLng(s.lat, s.lng), width: 22, height: 22, child: const Icon(Icons.circle, size: 16, color: C.ink)),
                     ]),
                     // ذكر مصدر الخريطة شرط من أصحابها.
                     Align(
@@ -800,7 +931,7 @@ class _AddStationScreenState extends State<AddStationScreen> {
                                   ? 'Powered by Esri | Esri, Maxar, Earthstar Geographics'
                                   : '© OpenStreetMap contributors',
                               textDirection: TextDirection.ltr,
-                              style: ts(12, color: C.navy)),
+                              style: ts(12, color: C.ink)),
                         ),
                       ),
                     ),
@@ -808,31 +939,27 @@ class _AddStationScreenState extends State<AddStationScreen> {
                 ),
                 // رأس الدبوس على منتصف الخريطة.
                 const IgnorePointer(
-                  child: Padding(padding: EdgeInsets.only(bottom: 52), child: Icon(Icons.location_on, size: 58, color: C.coral)),
+                  child: Padding(padding: EdgeInsets.only(bottom: 52), child: Icon(Icons.location_on, size: 58, color: C.red)),
                 ),
                 Positioned(
                   top: 12,
                   right: 12,
-                  child: IconButton.filled(
-                    tooltip: 'رجوع',
-                    style: IconButton.styleFrom(backgroundColor: C.white, foregroundColor: C.navy),
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.arrow_back_rounded),
-                  ),
+                  child: SquareButton(Icons.arrow_back_rounded, tooltip: 'رجوع', onTap: () => Navigator.pop(context)),
                 ),
-                const Positioned(top: 70, child: Tag('حرّك الخريطة لمكان المحطة', background: C.navy, foreground: C.white)),
+                const Positioned(
+                    top: 68, child: Pill('حرّك الخريطة لمكان المحطة', background: C.ink, foreground: C.white, size: 14, height: 34)),
                 Positioned(
-                  top: 16,
+                  top: 14,
                   left: 12,
                   child: GestureDetector(
                     onLongPress: _askKey,
-                    child: Tag(_satellite ? 'خريطة' : 'قمر صناعي', size: 13, onTap: _toggleSatellite),
+                    child: Pill(_satellite ? 'خريطة' : 'قمر صناعي', background: C.white, size: 14, onTap: _toggleSatellite),
                   ),
                 ),
                 if (_failed)
                   Positioned(
                     bottom: 30,
-                    child: Tag('في قطع من الخريطة ما وصلت. اكبس لتجيبها', background: C.amberBg, onTap: _retry),
+                    child: Pill('في أجزاء ما تحمّلت. اكبس لتعيد', background: C.mustSoft, foreground: C.amber, size: 14, onTap: _retry),
                   ),
               ]),
             )
@@ -842,7 +969,7 @@ class _AddStationScreenState extends State<AddStationScreen> {
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Text(widget.station == null ? 'محطة جديدة على ${widget.line.name}' : 'تعديل المحطة',
-                  style: ts(18, weight: FontWeight.w800, color: C.navy)),
+                  style: ts(20, weight: FontWeight.w800, color: C.ink)),
               const SizedBox(height: 10),
               Labeled('اسم المحطة', TextField(key: const Key('station-name'), controller: _name)),
               const SizedBox(height: 8),
@@ -852,10 +979,10 @@ class _AddStationScreenState extends State<AddStationScreen> {
                 _timeTag('موعد الانطلاق', _depart, false),
               ]),
               const SizedBox(height: 10),
-              TextLink(_locating ? 'عم نحدد مكانك...' : 'أنا واقف عند المحطة، خذ مكاني',
-                  color: C.navy, onTap: _locating ? () {} : _fromMyLocation),
-              const SizedBox(height: 4),
-              BigButton(_busy ? 'لحظة...' : 'احفظ المحطة', color: C.navy, textColor: C.white, onTap: _busy ? null : _save),
+              Btn(_locating ? 'عم ناخد الموقع...' : 'أنا واقف عند المحطة، خذ مكاني',
+                  kind: Kind.ghost, height: 46, size: 14, onTap: _locating ? null : _fromMyLocation),
+              const SizedBox(height: 10),
+              Btn(_busy ? 'لحظة...' : 'احفظ المحطة', onTap: _busy ? null : _save),
             ]),
           ),
         ]),
@@ -864,13 +991,16 @@ class _AddStationScreenState extends State<AddStationScreen> {
   }
 }
 
-/// نصوص رسائل SMS لكل السواقين، مع عدّاد الأحرف.
+/// نصوص رسائل SMS لكل السواقين، ورقم التواصل وقت العطل.
 class SmsTextsScreen extends StatefulWidget {
-  const SmsTextsScreen({super.key, required this.state, required this.start, required this.broken});
+  const SmsTextsScreen(
+      {super.key, required this.state, required this.start, required this.broken, this.contact, this.onSaved});
 
   final AppState state;
   final String start;
   final String broken;
+  final String? contact;
+  final VoidCallback? onSaved;
 
   @override
   State<SmsTextsScreen> createState() => _SmsTextsScreenState();
@@ -879,63 +1009,91 @@ class SmsTextsScreen extends StatefulWidget {
 class _SmsTextsScreenState extends State<SmsTextsScreen> {
   late final _start = TextEditingController(text: widget.start);
   late final _broken = TextEditingController(text: widget.broken);
+  late final _contact = TextEditingController(text: widget.contact);
   bool _busy = false;
 
   @override
   void dispose() {
     _start.dispose();
     _broken.dispose();
+    _contact.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
+    final contact = westernDigits(_contact.text.trim());
+    if (contact.isNotEmpty && normalizeMobile(contact) == null) {
+      toast(context, kBadPhone);
+      return;
+    }
     setState(() => _busy = true);
-    final navigator = Navigator.of(context);
-    final ok = await _run(context, widget.state,
-        () => widget.state.backend.adminSetSms(widget.state.staff!.token, _start.text, _broken.text));
+    final ok = await _run(context, widget.state, () async {
+      final token = widget.state.staff!.token;
+      await widget.state.backend.adminSetSms(token, _start.text, _broken.text);
+      await widget.state.backend.adminSetContact(token, contact.isEmpty ? '' : normalizeMobile(contact)!);
+    });
     if (!mounted) return;
     setState(() => _busy = false);
-    if (ok) navigator.pop();
+    if (ok) {
+      toast(context, 'انحفظ');
+      widget.onSaved?.call();
+    }
   }
 
   Widget _field(String label, Key key, TextEditingController c, String fallback) {
     final text = c.text.trim().isEmpty ? fallback : c.text.trim();
     final parts = smsSegments(text);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Labeled(
-        label,
-        TextField(
-          key: key,
-          controller: c,
-          minLines: 2,
-          maxLines: 4,
-          style: ts(16, weight: FontWeight.w500, color: C.navy),
-          inputFormatters: [LengthLimitingTextInputFormatter(kSmsMaxLength)],
-          decoration: InputDecoration(hintText: fallback),
-          onChanged: (_) => setState(() {}),
+      Text(label, style: ts(14, weight: FontWeight.w800, color: C.ink)),
+      const SizedBox(height: 6),
+      TextField(
+        key: key,
+        controller: c,
+        minLines: 2,
+        maxLines: 4,
+        style: ts(15, color: C.ink),
+        inputFormatters: [LengthLimitingTextInputFormatter(kSmsMaxLength)],
+        decoration: InputDecoration(
+          hintText: fallback,
+          enabledBorder: parts == 1
+              ? null
+              : OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: C.red, width: 2)),
         ),
+        onChanged: (_) => setState(() {}),
       ),
       const SizedBox(height: 4),
       Text(
-        parts == 1 ? '${text.length} حرف: رسالة وحدة' : '${text.length} حرف: بتنحسب ${parts == 2 ? 'رسالتين' : '$parts رسائل'} على كل موظف',
-        style: ts(13, weight: FontWeight.w700, color: parts == 1 ? C.muted : C.coralDark),
+        parts == 1 ? '${text.length} حرف: رسالة وحدة' : '${text.length} حرف: بتنحسب ${parts == 2 ? 'رسالتين' : '$parts رسائل'} لكل موظف',
+        style: ts(13, weight: FontWeight.w700, color: parts == 1 ? C.muted : C.red),
       ),
     ]);
   }
 
   @override
-  Widget build(BuildContext context) => ArtPage(
-        header: PageHeader('نصوص الرسائل', onBack: () => Navigator.pop(context)),
-        footer: false,
-        children: [
-          _field('لما يطلع الباص', const Key('sms-start'), _start, kSmsStartDefault),
-          const SizedBox(height: 18),
-          _field('لما الباص يخرب', const Key('sms-broken'), _broken, kSmsBrokenDefault),
-          const SizedBox(height: 12),
-          Text('الرسالة العربي الوحدة 70 حرف، وإذا زادت بتنحسب أكتر من رسالة. بنضيف ساعة الانطلاق لآخر رسالة الانطلاق إذا بتوسع. إذا مسحت النص، بيرجع النص الأصلي.', style: ts(13, color: C.muted)),
-          const Spacer(),
-          const SizedBox(height: 16),
-          BigButton(_busy ? 'لحظة...' : 'احفظ', color: C.navy, textColor: C.white, onTap: _busy ? null : _save),
-        ],
-      );
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const AppHeader('نصوص الرسائل', logo: true),
+        Expanded(
+          child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), children: [
+            Text('بتنبعت من شريحة السواق للموظفين اللي طلبوها', style: ts(14, color: C.muted)),
+            const SizedBox(height: 12),
+            _field('لما ينطلق الباص', const Key('sms-start'), _start, kSmsStartDefault),
+            const SizedBox(height: 14),
+            _field('لما الباص يخرب', const Key('sms-broken'), _broken, kSmsBrokenDefault),
+            const SizedBox(height: 10),
+            Text('الرسالة العربية الوحدة 70 حرف. بنضيف ساعة الانطلاق لرسالة الانطلاق إذا بتوسع. إذا فضّيت الخانة برجع النص الأصلي.',
+                style: ts(13, color: C.muted)),
+            const SizedBox(height: 18),
+            Text('رقم التواصل وقت العطل (اختياري)', style: ts(14, weight: FontWeight.w800, color: C.ink)),
+            const SizedBox(height: 6),
+            DigitsField(key: const Key('contact-phone'), controller: _contact, hint: '05X XXX XXXX', maxLength: 15),
+            const SizedBox(height: 4),
+            Text('بيشوفه الموظفين مع زر «اتصل بالمسؤول» لما الباص يخرب. إذا فاضي، ما في زر.',
+                style: ts(13, color: C.muted)),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: Btn(_busy ? 'لحظة...' : 'احفظ', onTap: _busy ? null : _save),
+        ),
+      ]);
 }

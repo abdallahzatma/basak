@@ -6,6 +6,7 @@ import 'package:basak/core/eta.dart';
 import 'package:basak/core/phone.dart';
 import 'package:basak/core/report.dart';
 import 'package:basak/core/shift.dart';
+import 'package:basak/core/smart.dart';
 import 'package:basak/core/sms_text.dart';
 import 'package:basak/driver/device_guard.dart';
 import 'package:basak/driver/location_source.dart';
@@ -319,8 +320,8 @@ void main() {
     ReportTrip trip(int day, int minute) {
       final start = DateTime(2026, 12, day, 7, minute);
       return ReportTrip(driver: 's', line: 'l', startedAt: start, stops: [
-        (name: 'أ', at: start),
-        (name: 'ب', at: start.add(const Duration(minutes: 10))),
+        (name: 'أ', at: start, leftAt: null),
+        (name: 'ب', at: start.add(const Duration(minutes: 10)), leftAt: null),
       ]);
     }
 
@@ -553,6 +554,76 @@ void main() {
     expect(ago(const Duration(seconds: 20)), 'قبل 20 ثانية');
     expect(ago(const Duration(minutes: 6)), 'قبل 6 دقايق');
     expect(westernDigits('٤٨٢٧'), '4827');
+  });
+
+  group('new design', () {
+    Future<(DemoBackend, SharedPreferences)> demo() async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      return (DemoBackend(prefs), prefs);
+    }
+
+    test('late or on time compares with the station schedule', () {
+      const s = Station(id: 'a', name: 'أ', lat: 0, lng: 0, arrive: 410);
+      expect(lateMinutes(s, DateTime(2026, 12, 27, 6, 52)), 2);
+      expect(lateText(2), 'متأخر دقيقتين');
+      expect(lateText(0), 'بوقته');
+      expect(lateShort(-4), 'بدري 4 د');
+      expect(lateMinutes(s, DateTime(2026, 12, 27, 15)), isNull, reason: 'another shift');
+      expect(leaveAt(DateTime(2026, 12, 27, 6, 57), 5), DateTime(2026, 12, 27, 6, 52));
+    });
+
+    test('the departure from a station and the driver attendance reach riders and admin', () async {
+      final (backend, prefs) = await demo();
+      final c = TripController(backend: backend, prefs: prefs, token: 'driver:d1', sourceFor: (_) => NoLocation());
+      await c.load();
+      expect(c.presentAt, isNull);
+      await c.markPresent();
+      expect(c.presentAt, isNotNull);
+      await c.start();
+      final s = c.trip!.stations;
+      await c.onFix(Fix(s[0].lat, s[0].lng, 5, DateTime.now()));
+      expect(c.trip!.leftAt(0), isNull);
+      await c.onFix(Fix((s[0].lat + s[1].lat) / 2, (s[0].lng + s[1].lng) / 2, 5, DateTime.now()));
+      expect(c.trip!.leftAt(0), isNotNull);
+      await c.flush();
+      final snap = await backend.riderSnapshot('rider:d1', null);
+      expect(snap.trip!.left.keys, [s[0].id]);
+      final overview = await backend.adminOverview('admin');
+      final d = overview.drivers.first;
+      expect(d.presentAt, isNotNull);
+      expect(d.lastStationId, s[0].id);
+      final report = await backend.adminReport('admin', DateTime.now().subtract(const Duration(days: 1)), DateTime.now());
+      expect(report.trips.single.stops.single.leftAt, isNotNull);
+      expect(report.trips.single.presentAt, isNotNull);
+      await c.end();
+      c.dispose();
+    });
+
+    test('the rider alert choice is saved, and resent when the net returns', () async {
+      final (backend, prefs) = await demo();
+      final link = await backend.riderJoin('482715');
+      final c = RiderController(backend: backend, prefs: prefs, link: link);
+      await c.refresh();
+      c.myStation = 's3';
+      c.walk = 10;
+      backend.offline = true;
+      expect(await c.setAlert(RiderAlert.leave), isFalse);
+      expect(c.alert, RiderAlert.leave);
+      backend.offline = false;
+      await c.refresh();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(backend.alerts[link.token], ('leave', 10));
+      c.dispose();
+    });
+
+    test('the contact number shows only when the bus is broken', () async {
+      final (backend, _) = await demo();
+      await backend.adminSetContact('admin', '0599000000');
+      expect((await backend.adminOverview('admin')).contactPhone, '0599000000');
+      await backend.adminSetContact('admin', '');
+      expect((await backend.adminOverview('admin')).contactPhone, isNull);
+    });
   });
 
   group('trip end to end on demo backend', () {

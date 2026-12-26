@@ -8,10 +8,13 @@ import '../theme.dart';
 
 /// «السبت 26 كانون الأول، 8:05 م»، وبتتحدث لحالها.
 class NowLine extends StatefulWidget {
-  const NowLine({super.key, this.size = 14, this.color = C.navy});
+  const NowLine({super.key, this.size = 14, this.color = C.muted, this.period = true, this.weight = FontWeight.w700, this.align = TextAlign.center});
 
   final double size;
   final Color color;
+  final bool period;
+  final FontWeight weight;
+  final TextAlign align;
 
   @override
   State<NowLine> createState() => _NowLineState();
@@ -37,6 +40,6 @@ class _NowLineState extends State<NowLine> {
   }
 
   @override
-  Widget build(BuildContext context) => Text('${dayName(_now)}، ${clock(_now)}',
-      textAlign: TextAlign.center, style: ts(widget.size, weight: FontWeight.w800, color: widget.color));
+  Widget build(BuildContext context) => Text('${dayName(_now)}، ${clock(_now, period: widget.period)}',
+      textAlign: widget.align, style: ts(widget.size, weight: widget.weight, color: widget.color));
 }

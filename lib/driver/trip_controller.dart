@@ -18,18 +18,31 @@ import 'location_source.dart';
 import 'sms_outbox.dart';
 
 class TripEvent {
-  TripEvent(this.id, this.stationId, this.at, {this.sent = false});
+  TripEvent(this.id, this.stationId, this.at, {this.sent = false, this.leftAt, this.leftSent = false});
+
+  /// متى غادر الباص المحطة.
+  DateTime? leftAt;
+  bool leftSent;
 
   final String id;
   final String stationId;
   final DateTime at;
   bool sent;
 
-  Map<String, dynamic> toJson() => {'id': id, 'station_id': stationId, 'at': at.toIso8601String(), 'sent': sent};
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'station_id': stationId,
+        'at': at.toIso8601String(),
+        'sent': sent,
+        'left_at': leftAt?.toIso8601String(),
+        'left_sent': leftSent,
+      };
 
   factory TripEvent.fromJson(Map<String, dynamic> j) =>
       TripEvent(j['id'] as String, j['station_id'] as String, DateTime.parse(j['at'] as String),
-          sent: j['sent'] as bool);
+          sent: j['sent'] as bool,
+          leftAt: DateTime.tryParse(j['left_at'] as String? ?? ''),
+          leftSent: j['left_sent'] as bool? ?? false);
 }
 
 class LocalTrip {
@@ -46,6 +59,8 @@ class LocalTrip {
   int lastReached = -1;
 
   DateTime? timeAt(int index) => events.where((e) => e.stationId == stations[index].id).firstOrNull?.at;
+
+  DateTime? leftAt(int index) => events.where((e) => e.stationId == stations[index].id).firstOrNull?.leftAt;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -391,6 +406,51 @@ class TripController extends ChangeNotifier {
   /// محطات محفوظة على الموبايل ولسا ما وصلت للسيرفر.
   int get pendingStations => [...queue, ?trip].expand((t) => t.events).where((e) => !e.sent).length;
 
+  // ---------- الحضور ----------
+
+  String get _presentKey => 'present_at:$owner';
+  String get _presentPendingKey => 'present_pending:$owner';
+
+  /// متى سجّل السواق حضوره اليوم، أو null.
+  DateTime? get presentAt {
+    final now = _now();
+    for (final at in [DateTime.tryParse(prefs.getString(_presentKey) ?? ''), home?.presentAt]) {
+      final t = at?.toLocal();
+      if (t != null && t.year == now.year && t.month == now.month && t.day == now.day) return t;
+    }
+    return null;
+  }
+
+  Timer? _presentRetry;
+
+  /// «سجّل حضوري»: بينحفظ على الموبايل فوراً، وبينبعت لما يقدر.
+  Future<void> markPresent() async {
+    if (presentAt != null) return;
+    await prefs.setString(_presentKey, _now().toIso8601String());
+    await prefs.setBool(_presentPendingKey, true);
+    _notify();
+    await _sendPresent();
+  }
+
+  Future<void> _sendPresent() async {
+    _presentRetry?.cancel();
+    final at = presentAt;
+    if (at == null || !(prefs.getBool(_presentPendingKey) ?? false)) return;
+    try {
+      await backend.driverPresent(token, _now().difference(at));
+      await prefs.setBool(_presentPendingKey, false);
+      online = true;
+    } on NetworkException {
+      online = false;
+      if (!_disposed) _presentRetry = Timer(const Duration(seconds: kRetrySeconds), _sendPresent);
+    } on AuthException {
+      expired = true;
+    } on BackendException catch (e) {
+      debugPrint('present: ${e.message}');
+    }
+    _notify();
+  }
+
   // ---------- منبّه الدوام ----------
 
   String get _shiftKey => 'shift:$owner';
@@ -468,6 +528,7 @@ class TripController extends ChangeNotifier {
     await _sendSmsState();
     await _sendBreakdown();
     await _sendFix();
+    await _sendPresent();
   }
 
   // ---------- الرحلة المنسية ----------
@@ -645,6 +706,16 @@ class TripController extends ChangeNotifier {
       _moved = (lat: fix.lat, lng: fix.lng, at: _now());
     }
     error = null;
+    // غادر آخر محطة: بعد عنها أكتر من دائرتها بشوي.
+    if (t.lastReached >= 0 && fix.accuracy <= kMaxAccuracyMeters) {
+      final s = t.stations[t.lastReached];
+      final event = t.events.where((e) => e.stationId == s.id).firstOrNull;
+      if (event != null &&
+          event.leftAt == null &&
+          distanceMeters(s.lat, s.lng, fix.lat, fix.lng) > kStationRadiusMeters + 40) {
+        event.leftAt = fix.at;
+      }
+    }
     final i = detectStation(
         stations: t.stations, lastReached: t.lastReached, lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy);
     if (i != null) {
@@ -692,6 +763,10 @@ class TripController extends ChangeNotifier {
       events: [
         for (final e in t.events.where((e) => !e.sent)) (id: e.id, stationId: e.stationId, ago: now.difference(e.at))
       ],
+      departures: [
+        for (final e in t.events)
+          if (e.leftAt != null && !e.leftSent) (stationId: e.stationId, ago: now.difference(e.leftAt!))
+      ],
       position: fix == null ? null : (lat: fix.lat, lng: fix.lng, ago: now.difference(fix.at)),
     );
   }
@@ -720,8 +795,10 @@ class TripController extends ChangeNotifier {
             continue;
           }
           final ids = {for (final e in batch.events) e.id};
+          final departed = {for (final d in batch.departures) d.stationId};
           for (final e in t.events) {
             if (ids.contains(e.id)) e.sent = true;
+            if (departed.contains(e.stationId)) e.leftSent = true;
           }
           // إذا انتهت الرحلة أثناء الإرسال، بتنبعت النهاية بالدورة الجاية.
           if (ended) queue.remove(t);
@@ -764,6 +841,7 @@ class TripController extends ChangeNotifier {
     sms.stop();
     _brokenRetry?.cancel();
     _fixRetry?.cancel();
+    _presentRetry?.cancel();
     super.dispose();
   }
 }

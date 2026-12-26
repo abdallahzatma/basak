@@ -110,6 +110,18 @@ class SupabaseBackend implements Backend {
   Future<void> riderPushOff(String riderToken) => _rpc('rider_push_off', {'p_token': riderToken});
 
   @override
+  Future<void> riderAlertSet(String riderToken, String alert, int walkMinutes) =>
+      _rpc('rider_alert_set', {'p_token': riderToken, 'p_alert': alert, 'p_walk': walkMinutes});
+
+  @override
+  Future<void> driverPresent(String token, Duration ago) =>
+      _rpc('driver_present', {'p_token': token, 'p_ago_ms': ago.inMilliseconds});
+
+  @override
+  Future<void> adminSetContact(String token, String phone) =>
+      _rpc('admin_set_contact', {'p_token': token, 'p_phone': phone});
+
+  @override
   Future<void> driverSmsState(String token, bool on) => _rpc('driver_sms_state', {'p_token': token, 'p_on': on});
 
   @override

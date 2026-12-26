@@ -1,17 +1,21 @@
 import 'package:flutter/material.dart';
 
+import '../core/smart.dart';
 import '../models.dart';
 import '../theme.dart';
-import '../widgets/common.dart';
 import '../widgets/kit.dart';
+import '../widgets/road.dart';
 
-/// «وين بتستنى؟»: محطات الخط كطريق عمودي.
+/// «وين بتستنى؟»: محطات الخط، وقديش المشي للمحطة.
 class PickStopView extends StatelessWidget {
   const PickStopView({
     super.key,
     required this.stations,
     required this.selected,
+    required this.walk,
     required this.onPick,
+    required this.onWalk,
+    required this.onDone,
     required this.onSkip,
     this.skipLabel = 'تخطّي',
     this.onBack,
@@ -20,76 +24,52 @@ class PickStopView extends StatelessWidget {
 
   final List<Station> stations;
   final String? selected;
+  final int walk;
   final ValueChanged<String> onPick;
+  final ValueChanged<int> onWalk;
+  final VoidCallback onDone;
   final VoidCallback onSkip;
   final String skipLabel;
   final VoidCallback? onBack;
   final VoidCallback? onChangeCode;
 
   @override
-  Widget build(BuildContext context) => ArtPage(
-        header: PageHeader('وين محطتك؟', onBack: onBack),
+  Widget build(BuildContext context) => AppPage(
+        background: C.bg,
+        header: AppHeader('وين بتستنى؟', subtitle: 'عشان أحسبلك متى بيوصلك', onBack: onBack),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        bottom: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (selected != null) Btn('تمام', onTap: onDone),
+          Wrap(alignment: WrapAlignment.center, spacing: 16, children: [
+            LinkText(skipLabel, onTap: onSkip, color: C.muted),
+            if (onChangeCode != null) LinkText('غيّر كود السواق', onTap: onChangeCode!, color: C.muted),
+          ]),
+        ]),
         children: [
-          Text('عشان نحكيلك متى بيوصلك الباص', style: ts(14, color: C.muted)),
-          const SizedBox(height: 12),
-          for (final (i, s) in stations.indexed)
-            StopRow(
-              first: i == 0,
-              last: i == stations.length - 1,
-              mine: s.id == selected,
-              child: Material(
-                color: s.id == selected ? C.rose : C.bg,
-                borderRadius: BorderRadius.circular(14),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: () => onPick(s.id),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-                    child: Text(s.name, style: ts(17, weight: FontWeight.w800, color: C.navy)),
-                  ),
-                ),
-              ),
-            ),
-          const Spacer(),
-          const SizedBox(height: 8),
-          Center(child: TextLink(skipLabel, onTap: onSkip)),
-          if (onChangeCode != null) Center(child: TextLink('غيّر كود السواق', onTap: onChangeCode!)),
-        ],
-      );
-}
-
-/// صف على طريق عمودي: النقطة على اليمين، والمحتوى جنبها.
-class StopRow extends StatelessWidget {
-  const StopRow({super.key, required this.child, required this.first, required this.last, this.mine = false});
-
-  final Widget child;
-  final bool first;
-  final bool last;
-  final bool mine;
-
-  @override
-  Widget build(BuildContext context) => IntrinsicHeight(
-        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SizedBox(
-            width: 30,
-            child: Stack(alignment: Alignment.center, children: [
-              Column(children: [
-                Expanded(child: Container(width: 9, color: first ? Colors.transparent : C.roadInk)),
-                Expanded(child: Container(width: 9, color: last ? Colors.transparent : C.roadInk)),
+          Panel(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Material(
+              type: MaterialType.transparency,
+              child: RoadList(row: 54, stops: [
+                for (final s in stations)
+                  RoadStop(s.name, mine: s.id == selected, note: s.id == selected ? 'محطتي' : null, onTap: () => onPick(s.id)),
               ]),
-              Container(
-                width: mine ? 24 : 15,
-                height: mine ? 24 : 15,
-                decoration: BoxDecoration(
-                  color: mine ? C.coral : C.roadInk,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: C.white, width: mine ? 6 : 3),
-                ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Panel(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('قديش المشي من البيت لمحطتك؟', style: ts(16, weight: FontWeight.w800, color: C.ink)),
+              const SizedBox(height: 10),
+              Segmented<int>(
+                options: [for (final m in kWalkOptions) (m, '$m د', null)],
+                value: walk,
+                onChanged: onWalk,
               ),
             ]),
           ),
-          const SizedBox(width: 10),
-          Expanded(child: Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: child)),
-        ]),
+          const SizedBox(height: 8),
+          Text('مرة وحدة، وبعدها بنقلك متى تطلع', textAlign: TextAlign.center, style: ts(14, color: C.muted)),
+        ],
       );
 }
