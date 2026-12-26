@@ -333,6 +333,17 @@ void main() {
     });
   });
 
+  test('admin moves and renames a station, order stays', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final backend = DemoBackend(prefs);
+    final before = (await backend.adminOverview('admin')).lines.first.stations;
+    await backend.adminUpdateStation('admin', before[2].id, 'دوار', 31.91, 35.21);
+    final after = (await backend.adminOverview('admin')).lines.first.stations;
+    expect(after.map((s) => s.id), before.map((s) => s.id));
+    expect((after[2].name, after[2].lat, after[2].lng), ('دوار', 31.91, 35.21));
+  });
+
   test('arabic helpers', () {
     expect(stationsCount(1), 'محطة وحدة');
     expect(stationsCount(2), 'محطتين');

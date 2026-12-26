@@ -18,6 +18,7 @@ import '../models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/kit.dart';
+import '../widgets/map_tiles.dart';
 import 'pick_stop.dart';
 import 'reports_screen.dart';
 
@@ -157,8 +158,9 @@ class _AdminShellState extends State<AdminShell> {
     if (mounted) await _load();
   }
 
-  Future<void> _addStation(AdminLine line) async {
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AddStationScreen(state: state, line: line)));
+  Future<void> _addStation(AdminLine line, [Station? station]) async {
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => AddStationScreen(state: state, line: line, station: station)));
     if (mounted) await _load();
   }
 
@@ -348,6 +350,11 @@ class _AdminShellState extends State<AdminShell> {
       child: Row(children: [
         Expanded(child: Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(16, weight: FontWeight.w800, color: C.navy))),
         IconButton(
+          tooltip: 'عدّل ${s.name}',
+          icon: const Icon(Icons.edit_location_alt_outlined, color: C.navy, size: 21),
+          onPressed: () => _addStation(_line!, s),
+        ),
+        IconButton(
           tooltip: 'احذف ${s.name}',
           icon: const Icon(Icons.delete_outline_rounded, color: C.muted, size: 21),
           onPressed: () async {
@@ -506,10 +513,13 @@ class DriverCodesScreen extends StatelessWidget {
 
 /// المحطة بتتحدد بتحريك الخريطة تحت الدبوس، أو من مكان المسؤول.
 class AddStationScreen extends StatefulWidget {
-  const AddStationScreen({super.key, required this.state, required this.line, this.tiles = true});
+  const AddStationScreen({super.key, required this.state, required this.line, this.station, this.tiles = true});
 
   final AppState state;
   final AdminLine line;
+
+  /// null = محطة جديدة، وإلا تعديل هالمحطة (ترتيبها بضل).
+  final Station? station;
 
   /// false بالاختبارات عشان ما نحمّل من النت.
   final bool tiles;
@@ -520,11 +530,73 @@ class AddStationScreen extends StatefulWidget {
 
 class _AddStationScreenState extends State<AddStationScreen> {
   final _map = MapController();
-  final _name = TextEditingController();
-  late LatLng _point = widget.line.stations.isEmpty
-      ? const LatLng(31.95, 35.2)
-      : LatLng(widget.line.stations.last.lat, widget.line.stations.last.lng);
-  bool _picked = false;
+  late final _name = TextEditingController(text: widget.station?.name);
+  late LatLng _point = widget.station != null
+      ? LatLng(widget.station!.lat, widget.station!.lng)
+      : widget.line.stations.isEmpty
+          ? const LatLng(31.95, 35.2)
+          : LatLng(widget.line.stations.last.lat, widget.line.stations.last.lng);
+  late bool _picked = widget.station != null;
+
+  final _client = tileClient();
+  final _reload = StreamController<void>.broadcast();
+  bool _failed = false;
+  late bool _satellite = widget.state.prefs.getBool('satellite') ?? false;
+
+  String get _esriKey => widget.state.prefs.getString('esri_key') ?? '';
+
+  void _retry() {
+    setState(() => _failed = false);
+    _reload.add(null);
+  }
+
+  Future<void> _toggleSatellite() async {
+    if (!_satellite && _esriKey.isEmpty) {
+      await _askKey();
+      if (!mounted || _esriKey.isEmpty) return;
+    }
+    setState(() {
+      _satellite = !_satellite;
+      _failed = false;
+    });
+    await widget.state.prefs.setBool('satellite', _satellite);
+  }
+
+  /// المفتاح بيكتبه صاحب التطبيق بنفسه، وبضل على هالموبايل.
+  Future<void> _askKey() async {
+    final field = TextEditingController(text: _esriKey);
+    final key = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('صور الأقمار الصناعية', style: ts(18, weight: FontWeight.w800, color: C.navy)),
+        content: SingleChildScrollView(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            Text(
+                'من شركة Esri، ومجانية لحد مليونين مربع بالشهر. بدها مفتاح من حسابك:\n'
+                '١. افتح location.arcgis.com واعمل حساب مجاني.\n'
+                '٢. اعمل API key بصلاحية Basemaps.\n'
+                '٣. الصقه هون. بضل على هالموبايل بس.',
+                style: ts(14)),
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('esri-key'),
+              controller: field,
+              autocorrect: false,
+              textDirection: TextDirection.ltr,
+              decoration: const InputDecoration(hintText: 'API key'),
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+          TextButton(onPressed: () => Navigator.pop(context, field.text.trim()), child: const Text('احفظ')),
+        ],
+      ),
+    );
+    if (key == null) return;
+    await widget.state.prefs.setString('esri_key', key);
+    if (key.isEmpty && mounted) setState(() => _satellite = false);
+  }
   bool _busy = false;
   bool _locating = false;
 
@@ -532,6 +604,8 @@ class _AddStationScreenState extends State<AddStationScreen> {
   void dispose() {
     _name.dispose();
     _map.dispose();
+    _client.close();
+    _reload.close();
     super.dispose();
   }
 
@@ -570,11 +644,16 @@ class _AddStationScreenState extends State<AddStationScreen> {
     }
     setState(() => _busy = true);
     final navigator = Navigator.of(context);
+    final token = widget.state.staff!.token;
+    final station = widget.station;
     final ok = await _run(
         context,
         widget.state,
-        () => widget.state.backend.adminAddStation(
-            widget.state.staff!.token, widget.line.id, _name.text.trim(), _point.latitude, _point.longitude));
+        () => station == null
+            ? widget.state.backend
+                .adminAddStation(token, widget.line.id, _name.text.trim(), _point.latitude, _point.longitude)
+            : widget.state.backend
+                .adminUpdateStation(token, station.id, _name.text.trim(), _point.latitude, _point.longitude));
     if (!mounted) return;
     setState(() => _busy = false);
     if (ok) navigator.pop();
@@ -594,7 +673,12 @@ class _AddStationScreenState extends State<AddStationScreen> {
                   mapController: _map,
                   options: MapOptions(
                     initialCenter: _point,
-                    initialZoom: widget.line.stations.isEmpty ? 11 : 15,
+                    initialZoom: widget.station != null
+                        ? 17
+                        : widget.line.stations.isEmpty
+                            ? 11
+                            : 15,
+                    maxZoom: 19,
                     interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
                     onPositionChanged: (camera, hasGesture) {
                       if (!hasGesture) return;
@@ -605,14 +689,43 @@ class _AddStationScreenState extends State<AddStationScreen> {
                   children: [
                     if (widget.tiles)
                       TileLayer(
-                        urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                        key: ValueKey(_satellite),
+                        urlTemplate: _satellite ? kSatelliteTiles : kStreetTiles,
+                        additionalOptions: {if (_satellite) 'key': _esriKey},
                         userAgentPackageName: 'app.basak.basak',
+                        maxNativeZoom: 19,
+                        tileProvider: NetworkTileProvider(httpClient: _client, silenceExceptions: false),
+                        reset: _reload.stream,
+                        evictErrorTileStrategy: EvictErrorTileStrategy.notVisibleRespectMargin,
+                        errorTileCallback: (_, _, _) {
+                          if (!_failed && mounted) {
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (mounted) setState(() => _failed = true);
+                            });
+                          }
+                        },
+                        tileBuilder: loadingTile,
                       ),
                     MarkerLayer(markers: [
-                      for (final s in widget.line.stations)
+                      for (final s in widget.line.stations.where((s) => s.id != widget.station?.id))
                         Marker(point: LatLng(s.lat, s.lng), width: 22, height: 22, child: const Icon(Icons.circle, size: 16, color: C.navy)),
                     ]),
-                    SimpleAttributionLayer.singleLink(text: '© OpenStreetMap'),
+                    // ذكر مصدر الخريطة شرط من أصحابها.
+                    Align(
+                      alignment: Alignment.bottomRight,
+                      child: ColoredBox(
+                        color: const Color(0xCCFFFFFF),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          child: Text(
+                              _satellite
+                                  ? 'Powered by Esri | Esri, Maxar, Earthstar Geographics'
+                                  : '© OpenStreetMap contributors',
+                              textDirection: TextDirection.ltr,
+                              style: ts(10, color: C.navy)),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
                 // رأس الدبوس على منتصف الخريطة.
@@ -630,6 +743,19 @@ class _AddStationScreenState extends State<AddStationScreen> {
                   ),
                 ),
                 const Positioned(top: 70, child: Tag('حرّك الخريطة لمكان المحطة', background: C.navy, foreground: C.white)),
+                Positioned(
+                  top: 16,
+                  left: 12,
+                  child: GestureDetector(
+                    onLongPress: _askKey,
+                    child: Tag(_satellite ? 'خريطة' : 'قمر صناعي', size: 13, onTap: _toggleSatellite),
+                  ),
+                ),
+                if (_failed)
+                  Positioned(
+                    bottom: 30,
+                    child: Tag('في أجزاء ما تحمّلت. اكبس لتعيد', background: C.amberBg, onTap: _retry),
+                  ),
               ]),
             )
           else
@@ -637,7 +763,8 @@ class _AddStationScreenState extends State<AddStationScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('محطة جديدة على ${widget.line.name}', style: ts(18, weight: FontWeight.w800, color: C.navy)),
+              Text(widget.station == null ? 'محطة جديدة على ${widget.line.name}' : 'تعديل المحطة',
+                  style: ts(18, weight: FontWeight.w800, color: C.navy)),
               const SizedBox(height: 10),
               Labeled('اسم المحطة', TextField(key: const Key('station-name'), controller: _name)),
               const SizedBox(height: 10),

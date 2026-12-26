@@ -63,6 +63,8 @@ abstract class Backend {
   Future<NewDriverCodes> adminAddDriver(String token, String name, String phone, String lineId);
   Future<void> adminDeleteDriver(String token, String driverId);
   Future<void> adminAddStation(String token, String lineId, String name, double lat, double lng);
+  /// مكان المحطة واسمها. ترتيبها بالخط بضل.
+  Future<void> adminUpdateStation(String token, String stationId, String name, double lat, double lng);
   Future<void> adminMoveStation(String token, String stationId, int delta);
   Future<void> adminDeleteStation(String token, String stationId);
 }

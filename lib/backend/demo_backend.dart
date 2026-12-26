@@ -449,6 +449,16 @@ class DemoBackend implements Backend {
   }
 
   @override
+  Future<void> adminUpdateStation(String token, String stationId, String name, double lat, double lng) async {
+    _admin(token);
+    if (name.trim().isEmpty) throw BackendException(backendMessage('bad_input'));
+    final line = _lineOfStation(stationId);
+    final s = _stations(line).firstWhere((s) => s['id'] == stationId);
+    s.addAll({'name': name.trim(), 'lat': lat, 'lng': lng});
+    await _changed(line);
+  }
+
+  @override
   Future<void> adminMoveStation(String token, String stationId, int delta) async {
     _admin(token);
     final line = _lineOfStation(stationId);

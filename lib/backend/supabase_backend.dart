@@ -173,6 +173,10 @@ class SupabaseBackend implements Backend {
       'admin_add_station', {'p_token': token, 'p_line_id': lineId, 'p_name': name, 'p_lat': lat, 'p_lng': lng});
 
   @override
+  Future<void> adminUpdateStation(String token, String stationId, String name, double lat, double lng) => _rpc(
+      'admin_update_station', {'p_token': token, 'p_station_id': stationId, 'p_name': name, 'p_lat': lat, 'p_lng': lng});
+
+  @override
   Future<void> adminMoveStation(String token, String stationId, int delta) =>
       _rpc('admin_move_station', {'p_token': token, 'p_station_id': stationId, 'p_delta': delta});
 
