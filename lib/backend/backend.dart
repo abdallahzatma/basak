@@ -110,6 +110,10 @@ abstract class Backend {
   Future<void> adminMoveStation(String token, String stationId, int delta);
   Future<void> adminDeleteStation(String token, String stationId);
 
+  /// انسخ (أو انقل) محطات من خط واحد لخط تاني. بتنضاف قبل مقر العمل.
+  /// بيرجع عدد أرقام الرسائل اللي صارت بدون محطة (بالنقل بس).
+  Future<int> adminCopyStations(String token, List<String> stationIds, String lineId, {required bool move});
+
   /// رمز دخول جديد للسواق. القديم بيبطل.
   Future<String> adminResetCode(String token, String driverId);
 

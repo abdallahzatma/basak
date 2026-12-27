@@ -1011,6 +1011,31 @@ void main() {
       expect((await backend.driverHome('driver:d2')).employeeCode, '615324');
     });
 
+    test('stations are copied or moved to another line before its workplace', () async {
+      final (backend, _, _) = await setup(DateTime(2026, 12, 28, 6, 50));
+      await backend.adminAddLine('admin', 'خط جديد');
+      Future<AdminLine> line(String name) async =>
+          (await backend.adminOverview('admin')).lines.firstWhere((l) => l.name == name);
+      final from = await line('خط الصبح');
+      var to = await line('خط جديد');
+      await backend.adminSmsAdd('admin', 'd1', '', '0599000001', 's2');
+      // نسخ لخط فاضي: نفس الترتيب والمواعيد، والخط الأصلي زي ما هو.
+      expect(await backend.adminCopyStations('admin', ['s2', 's1'], to.id, move: false), 0);
+      to = await line('خط جديد');
+      expect([for (final s in to.stations) s.name], [from.stations[0].name, from.stations[1].name]);
+      expect(to.stations.first.arrive, 7 * 60);
+      expect(to.stations.first.id, isNot('s1'));
+      expect((await line('خط الصبح')).stations.length, from.stations.length);
+      // نقل: بتنشال من هناك، وبتنضاف قبل آخر محطة، ورقمها بصير بدون محطة.
+      expect(await backend.adminCopyStations('admin', ['s2'], to.id, move: true), 1);
+      to = await line('خط جديد');
+      expect(to.stations[1].id, 's2');
+      expect(to.stations.length, 3);
+      expect((await line('خط الصبح')).stations.map((s) => s.id), isNot(contains('s2')));
+      expect((await backend.adminSmsList('admin')).single.stationId, isNull);
+      await expectLater(backend.adminCopyStations('admin', ['s1'], from.id, move: true), throwsA(isA<BackendException>()));
+    });
+
     test('a new employee code signs the old riders out', () async {
       final (backend, _, _) = await setup(DateTime(2026, 12, 28, 6, 50));
       final old = await backend.riderJoin('482715');

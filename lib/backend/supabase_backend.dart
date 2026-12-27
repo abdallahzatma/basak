@@ -269,4 +269,10 @@ class SupabaseBackend implements Backend {
   @override
   Future<void> adminDeleteStation(String token, String stationId) =>
       _rpc('admin_delete_station', {'p_token': token, 'p_station_id': stationId});
+
+  @override
+  Future<int> adminCopyStations(String token, List<String> stationIds, String lineId, {required bool move}) async {
+    final res = await _rpc('admin_copy_stations', {'p_token': token, 'p_ids': stationIds, 'p_line_id': lineId, 'p_move': move});
+    return ((res as Map)['unassigned_numbers'] as num).toInt();
+  }
 }

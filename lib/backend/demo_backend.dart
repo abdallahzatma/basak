@@ -730,4 +730,35 @@ class DemoBackend implements Backend {
     (line['stations'] as List).removeWhere((s) => (s as Map)['id'] == stationId);
     await _changed(line);
   }
+
+  @override
+  Future<int> adminCopyStations(String token, List<String> stationIds, String lineId, {required bool move}) async {
+    _admin(token);
+    final ids = stationIds.toSet();
+    final from = ids.isEmpty ? null : _lineOfStation(ids.first);
+    final to = _line(lineId);
+    final picked = from == null ? const <Map<String, dynamic>>[] : [for (final s in _stations(from)) if (ids.contains(s['id'])) s];
+    if (from == null || from['id'] == to['id'] || picked.length != ids.length) {
+      throw BackendException(backendMessage('bad_input'));
+    }
+    final added = [
+      for (final s in picked) move ? s : <String, dynamic>{...s, 'id': const Uuid().v4()}
+    ];
+    var unassigned = 0;
+    if (move) {
+      (from['stations'] as List).removeWhere((s) => ids.contains((s as Map)['id']));
+      for (final n in _sms.values.cast<Map>().toList()) {
+        final d = _find('drivers', (x) => x['id'] == n['driver_id']);
+        if (ids.contains(n['station_id']) && d?['line_id'] == from['id']) {
+          _sms[n['id'] as String] = <String, dynamic>{...n.cast<String, dynamic>(), 'station_id': null};
+          unassigned++;
+        }
+      }
+      await _changed(from);
+    }
+    final list = to['stations'] as List;
+    list.insertAll(list.length >= 2 ? list.length - 1 : list.length, added);
+    await _changed(to);
+    return unassigned;
+  }
 }

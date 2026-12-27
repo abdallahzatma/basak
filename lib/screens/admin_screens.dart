@@ -632,7 +632,22 @@ class _AdminShellState extends State<AdminShell> {
     ]);
   }
 
+  Future<void> _copyStations(AdminLine line) async {
+    final others = [for (final l in _data!.lines) if (l.id != line.id) l];
+    if (others.isEmpty) {
+      toast(context, 'ضيف خط تاني أول، وبعدها انسخ أو انقل عليه');
+      return;
+    }
+    final target = await Navigator.of(context).push<String>(
+        MaterialPageRoute(builder: (_) => CopyStationsScreen(state: state, from: line, others: others)));
+    if (!mounted) return;
+    await _load();
+    if (mounted && target != null) setState(() => _lineId = target);
+  }
+
   Widget _lineSettings(AdminLine line) => RowCard([
+        if (line.stations.isNotEmpty)
+          SettingRow('انسخ أو انقل محطات', subtitle: 'من هالخط لخط تاني', onTap: () => _copyStations(line)),
         SettingRow('أيام الدوام', subtitle: daysText(line.workDays), onTap: () => _editWorkDays(line)),
         for (final (dir, label, at) in [
           (TripDir.go, 'حضور السواق الصبح', line.reportMin),
@@ -693,6 +708,105 @@ class _AdminShellState extends State<AdminShell> {
         ]),
         ),
       ),
+    );
+  }
+}
+
+/// اختار محطات من خط، وانسخها أو انقلها لخط تاني. بيرجع رقم الخط اللي راحت عليه.
+class CopyStationsScreen extends StatefulWidget {
+  const CopyStationsScreen({super.key, required this.state, required this.from, required this.others});
+
+  final AppState state;
+  final AdminLine from;
+  final List<AdminLine> others;
+
+  @override
+  State<CopyStationsScreen> createState() => _CopyStationsScreenState();
+}
+
+class _CopyStationsScreenState extends State<CopyStationsScreen> {
+  final Set<String> _picked = {};
+  late String? _to = widget.others.length == 1 ? widget.others.first.id : null;
+  bool _busy = false;
+
+  List<Station> get _stations => widget.from.stations;
+
+  Future<void> _go({required bool move}) async {
+    final to = widget.others.where((l) => l.id == _to).firstOrNull;
+    if (_picked.isEmpty || to == null) {
+      toast(context, _picked.isEmpty ? 'اختار المحطات أول' : 'اختار الخط اللي رايحة عليه');
+      return;
+    }
+    final from = widget.from.name;
+    final where = to.stations.length >= 2 ? 'بتنضاف قبل «${to.stations.last.name}»' : 'بتنضاف بآخر الخط';
+    final rest = [for (final s in _stations) if (!_picked.contains(s.id)) s];
+    final newEnd = move && _picked.contains(_stations.last.id) && rest.isNotEmpty ? rest.last.name : null;
+    if (!await askDialog(context,
+        title: '${move ? 'تنقل' : 'تنسخ'} ${stationsCount(_picked.length)} لـ«${to.name}»؟',
+        body: move
+            ? 'بتنشال من «$from» و$where. موظفين «$from» اللي محطتهم منها بيختاروا محطة من جديد.'
+                '${newEnd == null ? '' : ' وبتصير «$newEnd» آخر محطة، يعني مقر العمل.'}'
+                '${rest.isEmpty ? ' و«$from» بضل بدون محطات.' : ''}'
+            : '$where، و«$from» بضل زي ما هو. بتقدر ترتّبها بالسحب.',
+        ok: move ? 'انقلها' : 'انسخها',
+        kind: Kind.primary)) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _busy = true);
+    var unassigned = 0;
+    final done = await _run(context, widget.state, () async {
+      unassigned = await widget.state.backend.adminCopyStations(
+          widget.state.staff!.token, [for (final s in _stations) if (_picked.contains(s.id)) s.id], to.id,
+          move: move);
+    });
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (!done) return;
+    toast(context,
+        unassigned > 0 ? 'انتقلت. في أرقام صارت بدون محطة: $unassigned' : move ? 'انتقلت لـ«${to.name}»' : 'انتسخت لـ«${to.name}»');
+    Navigator.of(context).pop(to.id);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final all = _picked.length == _stations.length;
+    return AppPage(
+      background: C.bg,
+      header: AppHeader('نسخ أو نقل', onBack: () => Navigator.of(context).pop()),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      bottom: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Btn(_busy ? 'لحظة...' : 'انسخها', height: 56, onTap: _busy ? null : () => _go(move: false)),
+        const SizedBox(height: 8),
+        Btn('انقلها', kind: Kind.outline, height: 56, onTap: _busy ? null : () => _go(move: true)),
+      ]),
+      children: [
+        SectionLabel('محطات «${widget.from.name}»'),
+        RowCard([
+          SettingRow(all ? 'شيل التحديد' : 'اختار الكل',
+              trailing: const SizedBox.shrink(),
+              onTap: () => setState(() => all ? _picked.clear() : _picked.addAll([for (final s in _stations) s.id]))),
+          for (final s in _stations)
+            MergeSemantics(
+              child: Semantics(
+                checked: _picked.contains(s.id),
+                child: SettingRow(s.name,
+                    trailing: Icon(_picked.contains(s.id) ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+                        color: _picked.contains(s.id) ? C.navy : C.muted),
+                    onTap: () => setState(() => _picked.contains(s.id) ? _picked.remove(s.id) : _picked.add(s.id))),
+              ),
+            ),
+        ]),
+        const SectionLabel('لأي خط؟'),
+        RowCard([
+          for (final l in widget.others)
+            SettingRow(l.name,
+                subtitle: l.stations.isEmpty ? 'ما فيه محطات' : stationsCount(l.stations.length),
+                trailing: Icon(_to == l.id ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                    color: _to == l.id ? C.navy : C.muted),
+                onTap: () => setState(() => _to = l.id)),
+        ]),
+      ],
     );
   }
 }
