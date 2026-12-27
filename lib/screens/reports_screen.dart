@@ -151,7 +151,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       collapsedIconColor: C.ink,
       tilePadding: const EdgeInsets.symmetric(horizontal: 14),
       childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-      title: Text('${t.driver}، ${t.line}${t.dir == TripDir.back ? '، رجعة' : ''}', style: ts(15, weight: FontWeight.w800, color: C.ink)),
+      title: Text('${t.driver}، ${t.line}${t.dir == TripDir.back ? '، رجعة' : ''}${t.by == null ? '' : '، ساقها ${t.by}'}', style: ts(15, weight: FontWeight.w800, color: C.ink)),
       subtitle: Text(
           [
             if (t.presentAt != null) 'حضر ${time(t.presentAt)}',

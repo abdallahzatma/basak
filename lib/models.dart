@@ -86,7 +86,25 @@ class DriverHome {
     this.reportMin,
     this.reportBackMin,
     this.presentAt,
+    this.day,
+    this.subFor,
+    this.subBy,
+    this.off,
   });
+
+  /// يوم هالمعلومة حسب السيرفر (yyyy-mm-dd)، لأنه البديل والعطلة ليوم واحد.
+  final String? day;
+
+  /// أنا سايق بدال هالسواق اليوم (الخط والمحطات إله).
+  final String? subFor;
+
+  /// هالسواق سايق بدالي اليوم.
+  final String? subBy;
+
+  /// 'holiday' عطلة طارئة، 'weekly' مش يوم دوام.
+  final String? off;
+
+  bool isFor(DateTime now) => day == null || day == dayKey(now);
 
   /// وقت حضور دوام المسا.
   final int? reportBackMin;
@@ -115,6 +133,10 @@ class DriverHome {
         'report_min': reportMin,
         'report_back_min': reportBackMin,
         'present_at': presentAt?.toUtc().toIso8601String(),
+        'day': day,
+        'sub_for': subFor,
+        'sub_by': subBy,
+        'off': off,
       };
 
   factory DriverHome.fromJson(Map<String, dynamic> j) => DriverHome(
@@ -127,8 +149,18 @@ class DriverHome {
         reportMin: (j['report_min'] as num?)?.toInt(),
         reportBackMin: (j['report_back_min'] as num?)?.toInt(),
         presentAt: DateTime.tryParse(j['present_at'] as String? ?? ''),
+        day: j['day'] as String?,
+        subFor: j['sub_for'] as String?,
+        subBy: j['sub_by'] as String?,
+        off: j['off'] as String?,
       );
 }
+
+String dayKey(DateTime t) =>
+    '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+
+/// السبت للخميس بترقيم Dart (الإثنين 1).
+const kDefaultWorkDays = [6, 7, 1, 2, 3, 4];
 
 class RiderLink {
   const RiderLink({required this.token, required this.driverName, required this.lineName});
@@ -222,10 +254,14 @@ class RiderSnapshot {
     this.smsOn,
     this.smsListed,
     this.contactPhone,
+    this.off,
   });
 
   /// رقم التواصل اللي حطه المسؤول للموظفين.
   final String? contactPhone;
+
+  /// 'holiday' أو 'weekly' إذا اليوم ما في باص.
+  final String? off;
 
   /// رسائل السواق مفعّلة؟ null يعني ما بنعرف.
   final bool? smsOn;
@@ -259,6 +295,7 @@ class RiderSnapshot {
         'sms_on': smsOn,
         'sms_listed': smsListed,
         'contact_phone': contactPhone,
+        'off': off,
         'now': serverNow.toUtc().toIso8601String(),
         'line_name': lineName,
         'version': version,
@@ -279,6 +316,7 @@ class RiderSnapshot {
         smsOn: j['sms_on'] as bool?,
         smsListed: j['sms_listed'] as bool?,
         contactPhone: j['contact_phone'] as String?,
+        off: j['off'] as String?,
       );
 }
 
@@ -329,8 +367,23 @@ class SyncBatch {
 }
 
 class AdminLine {
-  const AdminLine({required this.id, required this.name, required this.stations, this.reportMin, this.reportBackMin});
+  const AdminLine(
+      {required this.id,
+      required this.name,
+      required this.stations,
+      this.reportMin,
+      this.reportBackMin,
+      this.workDays = kDefaultWorkDays,
+      this.holiday = false});
   final int? reportBackMin;
+
+  /// أيام دوام الخط بترقيم Dart.
+  final List<int> workDays;
+
+  /// المسؤول حط اليوم عطلة.
+  final bool holiday;
+
+  bool offOn(DateTime day) => holiday || !workDays.contains(day.weekday);
 
   final String id;
   final String name;
@@ -342,7 +395,9 @@ class AdminLine {
       name: j['name'] as String,
       stations: stationsFromJson(j['stations']),
       reportMin: (j['report_min'] as num?)?.toInt(),
-      reportBackMin: (j['report_back_min'] as num?)?.toInt());
+      reportBackMin: (j['report_back_min'] as num?)?.toInt(),
+      workDays: [for (final d in (j['work_days'] as List? ?? kDefaultWorkDays)) (d as num).toInt()],
+      holiday: j['holiday'] as bool? ?? false);
 }
 
 class AdminDriver {
@@ -359,9 +414,19 @@ class AdminDriver {
     this.lastStationId,
     this.lastAt,
     this.lastDir = TripDir.go,
+    this.subId,
+    this.subName,
+    this.riders = 0,
   });
 
   final TripDir lastDir;
+
+  /// سواق اليوم إذا في بديل.
+  final String? subId;
+  final String? subName;
+
+  /// كم موظف داخل بكوده.
+  final int riders;
 
   /// حضور اليوم، وآخر رحلة: متى بدأت، وآخر محطة وصلها ومتى.
   final DateTime? presentAt;
@@ -390,6 +455,9 @@ class AdminDriver {
         lastStationId: j['last_station_id'] as String?,
         lastDir: tripDir(j['last_dir']),
         lastAt: DateTime.tryParse(j['last_at'] as String? ?? ''),
+        subId: j['sub_id'] as String?,
+        subName: j['sub_name'] as String?,
+        riders: (j['riders'] as num?)?.toInt() ?? 0,
       );
 }
 
@@ -457,9 +525,13 @@ class ReportTrip {
       required this.startedAt,
       required this.stops,
       this.presentAt,
-      this.dir = TripDir.go});
+      this.dir = TripDir.go,
+      this.by});
 
   final TripDir dir;
+
+  /// البديل اللي ساقها، أو null إذا السواق نفسه.
+  final String? by;
 
   /// حضور السواق قبل هالرحلة.
   final DateTime? presentAt;
@@ -471,6 +543,7 @@ class ReportTrip {
 
   factory ReportTrip.fromJson(Map<String, dynamic> j) => ReportTrip(
         dir: tripDir(j['dir']),
+        by: j['by'] as String?,
         driver: j['driver'] as String,
         line: j['line'] as String,
         startedAt: DateTime.parse(j['started_at'] as String),

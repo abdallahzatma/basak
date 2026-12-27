@@ -320,6 +320,12 @@ class TripController extends ChangeNotifier {
     _notify();
   }
 
+  /// معلومة اليوم بس: البديل والعطلة المحفوظين من مبارح ما بينحسبوا.
+  DriverHome? get _today => home != null && home!.isFor(_now()) ? home : null;
+  String? get subFor => _today?.subFor;
+  String? get subBy => _today?.subBy;
+  String? get offReason => _today?.off;
+
   /// محطات الرحلة الجاية بترتيبها ومواعيدها.
   List<Station> get route => routeFor(home?.stations ?? const [], nextDir);
 
@@ -541,8 +547,14 @@ class TripController extends ChangeNotifier {
     unawaited(_applyShift());
     _startWatch();
     unawaited(checkDevice());
-    final h = prefs.getString(_homeKey);
+    var h = prefs.getString(_homeKey);
     if (h != null) home = DriverHome.fromJson((jsonDecode(h) as Map).cast());
+    // محفوظ من يوم سقت فيه بدال حدا: بنرجع لخطي، وما بنبعت لموظفينه رسائل.
+    if (home?.subFor != null && !home!.isFor(_now())) {
+      await prefs.remove(_smsListKey);
+      h = prefs.getString('$_homeKey:own');
+      if (h != null) home = DriverHome.fromJson((jsonDecode(h) as Map).cast());
+    }
     final q = prefs.getString(_queueKey);
     if (q != null) {
       queue.addAll([for (final t in jsonDecode(q) as List) LocalTrip.fromJson((t as Map).cast())]);
@@ -623,10 +635,18 @@ class TripController extends ChangeNotifier {
   Future<void> refreshHome() async {
     try {
       final before = (home?.reportMin, home?.reportBackMin);
+      final code = home?.employeeCode;
       home = await backend.driverHome(token);
       if ((home!.reportMin, home!.reportBackMin) != before && shift.on) unawaited(_applyShift());
-      await prefs.setString(_homeKey, jsonEncode(home!.toJson()));
+      final saved = jsonEncode(home!.toJson());
+      await prefs.setString(_homeKey, saved);
+      if (home!.subFor == null) await prefs.setString('$_homeKey:own', saved);
       online = true;
+      // تغيّر الخط (بديل) أو كود الموظفين: الأرقام المحفوظة ما عادت إلهم.
+      if (code != null && code != home!.employeeCode) {
+        await prefs.remove(_smsListKey);
+        if (smsOn) await refreshSms();
+      }
     } on NetworkException {
       online = false;
     } on AuthException {

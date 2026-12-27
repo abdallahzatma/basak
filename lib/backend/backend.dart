@@ -27,6 +27,7 @@ String backendMessage(String code) => switch (code) {
       'bad_phone' => kBadPhone,
       'sms_full' => 'وصلت لـ60 رقم لهالسواق، وما بنقدر نضيف كمان',
       'sms_dup' => 'هالرقم مضاف من قبل لهالسواق',
+      'sub_busy' => 'هالسواق مسجّل اليوم بدل سواق تاني',
       'sms_admin' => 'أرقام الرسائل صار المسؤول يضيفها. احكي معه',
       _ => 'صار في غلط. جرّب كمان مرة',
     };
@@ -78,6 +79,20 @@ abstract class Backend {
   Future<List<SmsSub>> adminSmsList(String token);
   Future<void> adminSmsAdd(String token, String driverId, String name, String phone, String stationId);
   Future<void> adminSmsRemove(String token, String id);
+
+  /// سواق اليوم بدل [driverId]. null بيلغي البديل.
+  Future<void> adminSetSub(String token, String driverId, String? subId);
+
+  /// كود موظفين جديد، وكل اللي دخلوا بالقديم بيطلعوا.
+  Future<String> adminNewEmployeeCode(String token, String driverId);
+  Future<void> adminSetWorkDays(String token, String lineId, List<int> days);
+  Future<void> adminSetHoliday(String token, String lineId, bool on);
+
+  /// موبايل المسؤول لإشعار «ما بدأ».
+  Future<void> adminPushSet(String token, String pushToken);
+
+  /// ابعت هلأ تنبيهات العطلة (السيرفر بيفحص كل 5 دقايق كمان).
+  Future<void> lineNotify();
   Future<void> adminAddLine(String token, String name);
   Future<NewDriverCodes> adminAddDriver(String token, String name, String phone, String lineId);
   Future<void> adminDeleteDriver(String token, String driverId);

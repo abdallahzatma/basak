@@ -114,6 +114,33 @@ class DemoBackend implements Backend {
   List<Map<String, dynamic>> _stations(Map<String, dynamic> line) =>
       (line['stations'] as List).cast<Map<String, dynamic>>();
 
+  /// سواقين اليوم البدلا: {يوم: {صاحب الخط: البديل}}.
+  Map<String, dynamic> get _subs => (_db['subs'] ??= <String, dynamic>{}) as Map<String, dynamic>;
+
+  Map<String, dynamic> _subsOn(DateTime day) => (_subs[dayKey(day)] ??= <String, dynamic>{}) as Map<String, dynamic>;
+
+  /// على مين بيشتغل هالسواق بهاليوم: حاله، أو اللي ساق بداله.
+  Map<String, dynamic> _actingOn(Map<String, dynamic> me, DateTime day) {
+    final owner = _subsOn(day).entries.where((e) => e.value == me['id']).firstOrNull?.key;
+    return owner == null ? me : _find('drivers', (d) => d['id'] == owner) ?? me;
+  }
+
+  Map<String, dynamic> _acting(String token) => _actingOn(_driver(token), _now());
+
+  /// بوضع التجربة كل الأيام دوام لحد ما المسؤول يغيّرها.
+  List<int> _workDays(Map<String, dynamic> line) =>
+      [for (final d in (line['work_days'] as List? ?? const [1, 2, 3, 4, 5, 6, 7])) d as int];
+
+  String? _off(Map<String, dynamic> line) => line['holiday_on'] == dayKey(_now())
+      ? 'holiday'
+      : _workDays(line).contains(_now().weekday)
+          ? null
+          : 'weekly';
+
+  /// رمز الموظف بيتغير معناه لما ينعمل كود جديد.
+  static String _riderToken(Map<String, dynamic> d) =>
+      'rider:${d['id']}${d['code_gen'] == null ? '' : '#${d['code_gen']}'}';
+
   @override
   Future<StaffSession> staffLogin(String phone, String code) async {
     _net();
@@ -158,6 +185,9 @@ class DemoBackend implements Backend {
               ..sort((a, b) => (a['at'] as String).compareTo(b['at'] as String));
             return {
               'driver': d['name'],
+              'by': t['by_id'] == null || t['by_id'] == t['driver_id']
+                  ? null
+                  : _find('drivers', (x) => x['id'] == t['by_id'])?['name'],
               'line': line['name'],
               'dir': t['dir'],
               'started_at': t['started_at'],
@@ -191,7 +221,7 @@ class DemoBackend implements Backend {
 
   @override
   Future<void> driverBreakdown(String token, Duration ago) async {
-    final d = _driver(token);
+    final d = _acting(token);
     final at = _now().subtract(ago);
     d['broken_at'] = at.toUtc().toIso8601String();
     final log = (_db['breakdowns'] ??= <dynamic>[]) as List;
@@ -207,7 +237,7 @@ class DemoBackend implements Backend {
 
   @override
   Future<void> driverBreakdownClear(String token) async {
-    final d = _driver(token);
+    final d = _acting(token);
     d.remove('broken_at');
     for (final b in (_db['breakdowns'] as List? ?? const []).cast<Map>()) {
       if (b['driver_id'] == d['id']) b['fixed_at'] ??= _now().toUtc().toIso8601String();
@@ -273,7 +303,7 @@ class DemoBackend implements Backend {
 
   @override
   Future<void> driverSmsState(String token, bool on) async {
-    _driver(token)['sms_on'] = on;
+    _acting(token)['sms_on'] = on;
     await _save();
   }
 
@@ -320,7 +350,7 @@ class DemoBackend implements Backend {
 
   @override
   Future<List<SmsSub>> driverSmsList(String token) async {
-    final d = _driver(token);
+    final d = _acting(token);
     return [
       for (final v in _sms.values)
         if ((v as Map)['driver_id'] == d['id']) SmsSub.fromJson(v.cast<String, dynamic>())
@@ -357,8 +387,10 @@ class DemoBackend implements Backend {
     _net();
     final d = _find('drivers', (d) => d['employee_code'] == employeeCode);
     if (d == null) throw BackendException(backendMessage('bad_code'));
+    d['riders'] = (d['riders'] as int? ?? 0) + 1;
+    await _save();
     return RiderLink(
-      token: 'rider:${d['id']}',
+      token: _riderToken(d),
       driverName: d['name'] as String,
       lineName: _line(d['line_id'] as String)['name'] as String,
     );
@@ -403,7 +435,7 @@ class DemoBackend implements Backend {
   @override
   Future<RiderSnapshot> riderSnapshot(String riderToken, int? knownVersion) async {
     _net();
-    final d = _find('drivers', (d) => 'rider:${d['id']}' == riderToken);
+    final d = _find('drivers', (d) => _riderToken(d) == riderToken);
     if (d == null) throw AuthException();
     final line = _line(d['line_id'] as String);
     final trip = _latestTrip(d['id'] as String);
@@ -421,15 +453,22 @@ class DemoBackend implements Backend {
       trip: trip == null ? null : TripInfo.fromJson(trip),
       typical: _typical(line),
       typicalBack: _typical(line, TripDir.back),
+      off: _off(line),
     );
   }
 
   @override
   Future<DriverHome> driverHome(String token) async {
-    final d = _driver(token);
+    final me = _driver(token);
+    final d = _actingOn(me, _now());
     final line = _line(d['line_id'] as String);
+    final subBy = _subsOn(_now())[me['id']] as String?;
     return DriverHome(
-      driverName: d['name'] as String,
+      day: dayKey(_now()),
+      subFor: d == me ? null : d['name'] as String,
+      subBy: subBy == null ? null : _find('drivers', (d) => d['id'] == subBy)?['name'] as String?,
+      off: _off(line),
+      driverName: me['name'] as String,
       lineName: line['name'] as String,
       employeeCode: d['employee_code'] as String,
       stations: stationsFromJson(line['stations']),
@@ -437,7 +476,7 @@ class DemoBackend implements Backend {
       smsBroken: _text('sms_broken'),
       reportMin: line['report_min'] as int?,
       reportBackMin: line['report_back_min'] as int?,
-      presentAt: DateTime.tryParse(_presentToday(d) ?? ''),
+      presentAt: DateTime.tryParse(_presentToday(me) ?? ''),
     );
   }
 
@@ -451,13 +490,14 @@ class DemoBackend implements Backend {
 
   @override
   Future<void> driverSync(String token, SyncBatch batch) async {
-    final d = _driver(token);
+    final me = _driver(token);
     final now = _now();
     String iso(Duration before) => now.subtract(before).toUtc().toIso8601String();
     final trip = _trips.putIfAbsent(
       batch.tripId,
       () => <String, dynamic>{
-        'driver_id': d['id'],
+        'driver_id': _actingOn(me, now.subtract(batch.startedAgo))['id'],
+        'by_id': me['id'],
         'dir': batch.dir.name,
         'started_at': iso(batch.startedAgo),
         'ended_at': null,
@@ -495,7 +535,10 @@ class DemoBackend implements Backend {
     return AdminOverview.fromJson({
       'sms_start': _text('sms_start'),
       'sms_broken': _text('sms_broken'),
-      'lines': _list('lines'),
+      'lines': [
+        for (final l in _list('lines'))
+          {...l, 'work_days': _workDays(l), 'holiday': l['holiday_on'] == dayKey(_now())}
+      ],
       'contact_phone': _db['contact_phone'],
       'drivers': [
         for (final d in _list('drivers'))
@@ -504,6 +547,8 @@ class DemoBackend implements Backend {
             'line_name': _line(d['line_id'] as String)['name'],
             'on_road': _latestTrip(d['id'] as String) != null && _latestTrip(d['id'] as String)!['ended_at'] == null,
             'present_at': _presentToday(d),
+            'sub_id': _subsOn(_now())[d['id']],
+            'sub_name': _find('drivers', (x) => x['id'] == _subsOn(_now())[d['id']])?['name'],
             'last_start': _latestTrip(d['id'] as String)?['started_at'],
             'last_dir': _latestTrip(d['id'] as String)?['dir'],
             'last_station_id': (_latestTrip(d['id'] as String)?['events'] as List?)?.lastOrNull?['station_id'],
@@ -511,6 +556,67 @@ class DemoBackend implements Backend {
           }
       ],
     });
+  }
+
+  @override
+  Future<void> adminSetSub(String token, String driverId, String? subId) async {
+    _admin(token);
+    final today = _subsOn(_now());
+    if (subId == null || subId == driverId) {
+      today.remove(driverId);
+    } else {
+      if (today.entries.any((e) => e.value == subId && e.key != driverId)) {
+        throw BackendException(backendMessage('sub_busy'));
+      }
+      today[driverId] = subId;
+    }
+    await _save();
+  }
+
+  @override
+  Future<String> adminNewEmployeeCode(String token, String driverId) async {
+    _admin(token);
+    final d = _find('drivers', (d) => d['id'] == driverId);
+    if (d == null) throw BackendException(backendMessage('bad_input'));
+    final old = d['employee_code'];
+    var code = _digits(kEmployeeCodeLength);
+    while (code == old || _find('drivers', (d) => d['employee_code'] == code) != null) {
+      code = _digits(kEmployeeCodeLength);
+    }
+    pushTokens.remove(_riderToken(d));
+    d
+      ..['employee_code'] = code
+      ..['code_gen'] = (d['code_gen'] as int? ?? 0) + 1
+      ..['riders'] = 0;
+    await _save();
+    return code;
+  }
+
+  @override
+  Future<void> adminSetWorkDays(String token, String lineId, List<int> days) async {
+    _admin(token);
+    if (days.isEmpty) throw BackendException(backendMessage('bad_input'));
+    _line(lineId)['work_days'] = days;
+    await _save();
+  }
+
+  @override
+  Future<void> adminSetHoliday(String token, String lineId, bool on) async {
+    _admin(token);
+    _line(lineId)['holiday_on'] = on ? dayKey(_now()) : null;
+    await _save();
+  }
+
+  @override
+  Future<void> adminPushSet(String token, String pushToken) async => _admin(token);
+
+  /// للاختبارات: كم مرة انطلبت تنبيهات الخط.
+  int lineNotified = 0;
+
+  @override
+  Future<void> lineNotify() async {
+    _net();
+    lineNotified++;
   }
 
   @override

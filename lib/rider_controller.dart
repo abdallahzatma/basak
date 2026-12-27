@@ -15,7 +15,7 @@ import 'driver/device_guard.dart';
 import 'models.dart';
 import 'push.dart';
 
-enum RiderPhase { loading, waiting, live, stale, finished, broken }
+enum RiderPhase { loading, waiting, notStarted, off, live, stale, finished, broken }
 
 /// وين الباص بالنسبة للمحطات.
 class BusView {
@@ -344,14 +344,37 @@ class RiderController extends ChangeNotifier {
     if (broken != null && broken.year == now.year && broken.month == now.month && broken.day == now.day) {
       return RiderPhase.broken;
     }
-    if (t == null) return RiderPhase.waiting;
+    if (t == null) return _idle(now);
     if (t.endedAt != null) {
       final since = s.serverNow.difference(t.endedAt!) + _now().difference(_fetchedAt!);
-      return since > const Duration(minutes: 30) ? RiderPhase.waiting : RiderPhase.finished;
+      return since > const Duration(minutes: 30) ? _idle(now) : RiderPhase.finished;
     }
     // رحلة نسي السواق ينهيها.
-    if (age! > const Duration(hours: 6)) return RiderPhase.waiting;
+    if (age! > const Duration(hours: 6)) return _idle(now);
     return age! > kStaleAfter ? RiderPhase.stale : RiderPhase.live;
+  }
+
+  /// موعد انطلاق الرحلة الجاية (أو محطتي إذا أول الخط ما إله موعد).
+  int? get startMinute {
+    final route = stations;
+    if (route.isEmpty) return null;
+    final mine = route.where((x) => x.id == myStation).firstOrNull;
+    return route.first.depart ?? route.first.arrive ?? mine?.arrive ?? mine?.depart;
+  }
+
+  /// ما في رحلة شغالة: خلصت، عطلة، ما بدأت بموعدها، أو لسا.
+  RiderPhase _idle(DateTime now) {
+    bool sameDay(DateTime d) => dayKey(d.toLocal()) == dayKey(now);
+    final t = snapshot!.trip;
+    if (t != null && sameDay(t.startedAt) && t.dir == dir) {
+      return t.endedAt != null ? RiderPhase.finished : RiderPhase.waiting;
+    }
+    // معلومة محفوظة من مبارح ما بتقرر عن اليوم.
+    if (snapshot!.off != null && sameDay(snapshot!.serverNow)) return RiderPhase.off;
+    final start = startMinute;
+    // ٥ دقايق مهلة. ونت ضعيف: ما بنقول «ما بدأ» من معلومة قديمة.
+    if (!unsure && start != null && now.hour * 60 + now.minute > start + 5) return RiderPhase.notStarted;
+    return RiderPhase.waiting;
   }
 
   Future<void> refresh() async {

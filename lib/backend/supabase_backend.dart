@@ -138,16 +138,45 @@ class SupabaseBackend implements Backend {
       _rpc('admin_set_line_report', {'p_token': token, 'p_line_id': lineId, 'p_report': report});
 
   @override
-  Future<void> driverNotify(String token) async {
+  Future<void> driverNotify(String token) => _notify({'token': token});
+
+  @override
+  Future<void> lineNotify() => _notify({'cron': true});
+
+  Future<void> _notify(Map<String, Object> body) async {
     try {
       await _client
           .post(Uri.parse('$url/functions/v1/notify'),
-              headers: {'apikey': anonKey, 'Content-Type': 'application/json'}, body: jsonEncode({'token': token}))
+              headers: {'apikey': anonKey, 'Content-Type': 'application/json'}, body: jsonEncode(body))
           .timeout(maxTimeout);
     } catch (_) {
       throw NetworkException();
     }
   }
+
+  @override
+  Future<void> adminSetSub(String token, String driverId, String? subId) async {
+    final res = await _rpc('admin_set_sub', {'p_token': token, 'p_driver_id': driverId, 'p_sub_id': subId});
+    if (res is Map && res['error'] != null) throw BackendException(backendMessage('${res['error']}'));
+  }
+
+  @override
+  Future<String> adminNewEmployeeCode(String token, String driverId) async {
+    final res = await _rpc('admin_new_employee_code', {'p_token': token, 'p_driver_id': driverId});
+    return (res as Map)['employee_code'] as String;
+  }
+
+  @override
+  Future<void> adminSetWorkDays(String token, String lineId, List<int> days) =>
+      _rpc('admin_set_work_days', {'p_token': token, 'p_line_id': lineId, 'p_days': days});
+
+  @override
+  Future<void> adminSetHoliday(String token, String lineId, bool on) =>
+      _rpc('admin_set_holiday', {'p_token': token, 'p_line_id': lineId, 'p_on': on});
+
+  @override
+  Future<void> adminPushSet(String token, String pushToken) =>
+      _rpc('admin_push_set', {'p_token': token, 'p_fcm_token': pushToken});
 
   @override
   Future<List<SmsSub>> driverSmsList(String token) async => [

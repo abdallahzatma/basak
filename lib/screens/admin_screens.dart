@@ -9,6 +9,8 @@ import 'package:share_plus/share_plus.dart';
 
 import '../app_state.dart';
 import '../backend/backend.dart';
+import '../config.dart';
+import '../push.dart';
 import '../core/arabic.dart';
 import '../core/phone.dart';
 import '../core/smart.dart';
@@ -67,6 +69,7 @@ class _AdminShellState extends State<AdminShell> {
   void initState() {
     super.initState();
     unawaited(_load());
+    unawaited(_registerPush());
     // حالة «بالطريق» بتتجدد لحالها.
     _timer = Timer.periodic(const Duration(seconds: 30), (_) {
       final visible = WidgetsBinding.instance.lifecycleState != AppLifecycleState.paused &&
@@ -80,6 +83,17 @@ class _AdminShellState extends State<AdminShell> {
   void dispose() {
     _timer?.cancel();
     super.dispose();
+  }
+
+  /// عشان يوصل المسؤول «الباص ما بدأ».
+  Future<void> _registerPush() async {
+    if (!kPushConfigured) return;
+    try {
+      final token = await firebasePushToken();
+      if (token != null && mounted && state.staff != null) await state.backend.adminPushSet(_token, token);
+    } on Exception catch (e) {
+      debugPrint('admin push: $e'); // بالمرة الجاية.
+    }
   }
 
   Future<void> _load({bool quiet = false}) async {
@@ -227,6 +241,7 @@ class _AdminShellState extends State<AdminShell> {
       final line = data.lines.where((l) => l.id == d.lineId).firstOrNull;
       if (line == null || line.stations.isEmpty) continue;
       if (!d.onRoad) {
+        if (line.offOn(now)) continue;
         final dir = dirAt(line.stations, minute);
         final first = routeFor(line.stations, dir).first;
         final leave = first.depart ?? first.arrive;
@@ -260,6 +275,7 @@ class _AdminShellState extends State<AdminShell> {
               : ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), children: [
                   const NowLine(),
                   const SizedBox(height: 6),
+                  if (data.lines.isNotEmpty) ...[_holidayBar(data), const SizedBox(height: 10)],
                   if (attention.isNotEmpty)
                     Container(
                       padding: const EdgeInsets.all(12),
@@ -284,6 +300,119 @@ class _AdminShellState extends State<AdminShell> {
     ]);
   }
 
+  // ---------- اليوم عطلة ----------
+
+  Widget _holidayBar(AdminOverview data) {
+    final off = [for (final l in data.lines) if (l.holiday) l];
+    if (off.isEmpty) {
+      return Btn('اليوم عطلة', icon: Icons.event_busy_rounded, kind: Kind.ghost, height: 46, size: 15, onTap: () => _setHoliday(data));
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(color: C.greenSoft, borderRadius: BorderRadius.circular(14)),
+      child: Row(children: [
+        Expanded(
+          child: Text(data.lines.length == 1 ? 'اليوم عطلة' : 'اليوم عطلة: ${off.map((l) => l.name).join('، ')}',
+              style: ts(15, weight: FontWeight.w800, color: C.green)),
+        ),
+        LinkText('غيّر', onTap: () => _setHoliday(data)),
+      ]),
+    );
+  }
+
+  Future<void> _setHoliday(AdminOverview data) async {
+    AdminLine? line = data.lines.singleOrNull;
+    line ??= await showDialog<AdminLine>(
+      context: context,
+      builder: (context) => AppDialog(title: 'أي خط؟', children: [
+        for (final l in data.lines) ...[
+          Btn(l.holiday ? '${l.name}: الغي العطلة' : '${l.name}: اليوم عطلة',
+              kind: Kind.ghost, height: 46, size: 15, onTap: () => Navigator.pop(context, l)),
+          const SizedBox(height: 8),
+        ],
+      ], actions: [
+        Btn('سكّر', kind: Kind.soft, height: 48, size: 15, onTap: () => Navigator.pop(context)),
+      ]),
+    );
+    if (line == null || !mounted) return;
+    final on = !line.holiday;
+    if (!await askDialog(context,
+        title: on ? 'اليوم عطلة على ${line.name}؟' : 'تلغي العطلة على ${line.name}؟',
+        body: on
+            ? 'ما بيوصلك «ما بدأ» لهالخط اليوم، وموظفينه بيوصلهم إشعار إنو ما في باص.'
+            : 'إذا وصلهم خبر العطلة، بيوصلهم إنو الباص ماشي.',
+        ok: on ? 'اليوم عطلة' : 'الغيها',
+        kind: Kind.primary)) {
+      return;
+    }
+    final id = line.id;
+    await _change(() async {
+      await state.backend.adminSetHoliday(_token, id, on);
+      try {
+        await state.backend.lineNotify();
+      } on NetworkException {
+        // السيرفر بيبعتها لحاله خلال 5 دقايق.
+      }
+    });
+  }
+
+  // ---------- سواق اليوم وكود الموظفين ----------
+
+  Future<void> _pickSub(AdminOverview data, AdminDriver d) async {
+    final others = [for (final x in data.drivers) if (x.id != d.id) x];
+    if (others.isEmpty) {
+      toast(context, 'ضيف سواق تاني أول، وبعدها اختاره بدل ${d.name}');
+      return;
+    }
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (context) => AppDialog(title: 'مين بيسوق خط ${d.name} اليوم؟', children: [
+        for (final (id, name) in [(d.id, '${d.name} نفسه'), for (final x in others) (x.id, x.name)]) ...[
+          Btn(name,
+              kind: id == (d.subId ?? d.id) ? Kind.primary : Kind.ghost,
+              height: 46,
+              size: 15,
+              onTap: () => Navigator.pop(context, id)),
+          const SizedBox(height: 8),
+        ],
+        Text('البديل ليوم واحد. بيفتح التطبيق بحسابه، وبيطلعله خط ${d.name}.',
+            textAlign: TextAlign.center, style: ts(13, color: C.muted)),
+      ], actions: [
+        Btn('سكّر', kind: Kind.soft, height: 48, size: 15, onTap: () => Navigator.pop(context)),
+      ]),
+    );
+    if (picked == null || picked == (d.subId ?? d.id)) return;
+    await _change(() => state.backend.adminSetSub(_token, d.id, picked == d.id ? null : picked));
+  }
+
+  Future<void> _newEmployeeCode(AdminDriver d) async {
+    if (!await askDialog(context,
+        title: 'كود موظفين جديد لـ ${d.name}؟',
+        body: '${d.riders == 0 ? 'كل اللي داخلين بالقديم' : 'كل اللي داخلين (${d.riders})'} بيطلعوا، ولازم يدخلوا من جديد بالكود الجديد. '
+            'أرقام الرسائل بتضل، فشيل رقم اللي ترك من «الرسائل».',
+        ok: 'غيّر الكود')) {
+      return;
+    }
+    String? code;
+    if (!mounted || !await _run(context, state, () async => code = await state.backend.adminNewEmployeeCode(_token, d.id))) {
+      return;
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AppDialog(title: 'كود الموظفين الجديد', children: [
+        CodeTiles(code!),
+        const SizedBox(height: 8),
+        Text('ابعته للموظفين اللي لسا بيركبوا معه', textAlign: TextAlign.center, style: ts(14, color: C.muted)),
+      ], actions: [
+        Btn('ابعته', height: 48, size: 15,
+            onTap: () => unawaited(SharePlus.instance.share(ShareParams(text: 'كود الموظفين الجديد بتطبيق باصك: $code')))),
+        Btn('سكّر', kind: Kind.soft, height: 48, size: 15, onTap: () => Navigator.pop(context)),
+      ]),
+    );
+    if (mounted) await _load();
+  }
+
   Widget _driverCard(AdminOverview data, AdminDriver d) {
     final line = data.lines.where((l) => l.id == d.lineId).firstOrNull;
     final duty = [
@@ -294,7 +423,9 @@ class _AdminShellState extends State<AdminShell> {
         ? ('بالطريق', C.green, C.greenSoft)
         : _today(d.lastStart)
             ? ('خلص', C.navy, C.bg)
-            : ('ما بدأ', C.muted, C.bg);
+            : line != null && line.offOn(DateTime.now())
+                ? ('عطلة', C.green, C.greenSoft)
+                : ('ما بدأ', C.muted, C.bg);
     Widget action(IconData icon, String tooltip, VoidCallback onTap) => IconButton(
           tooltip: tooltip,
           visualDensity: VisualDensity.compact,
@@ -331,7 +462,20 @@ class _AdminShellState extends State<AdminShell> {
             ]),
           ),
         ]),
-        Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+        const SizedBox(height: 6),
+        Row(children: [
+          Expanded(
+            child: Wrap(spacing: 8, runSpacing: 6, children: [
+              Pill(d.subName == null ? 'سواق اليوم: هو' : 'سواق اليوم: ${d.subName}',
+                  icon: Icons.swap_horiz_rounded,
+                  background: d.subName == null ? C.bg : C.mustSoft,
+                  size: 12,
+                  height: 32,
+                  onTap: () => _pickSub(data, d)),
+              Pill(d.riders == 0 ? 'كود جديد' : 'كود جديد (${d.riders} داخلين)',
+                  icon: Icons.autorenew_rounded, background: C.bg, size: 12, height: 32, onTap: () => _newEmployeeCode(d)),
+            ]),
+          ),
           action(Icons.key_rounded, 'رمز دخول جديد لـ ${d.name}', () => _resetCode(d)),
           action(Icons.delete_outline_rounded, 'احذف ${d.name}', () async {
             if (await askDialog(context,
@@ -408,6 +552,44 @@ class _AdminShellState extends State<AdminShell> {
     });
   }
 
+  static const _weekDays = [(6, 'السبت'), (7, 'الأحد'), (1, 'الإثنين'), (2, 'التلاتا'), (3, 'الأربعا'), (4, 'الخميس'), (5, 'الجمعة')];
+
+  static String _daysText(List<int> days) {
+    if (days.length == 7) return 'كل الأيام';
+    if (days.toSet().containsAll(kDefaultWorkDays) && days.length == 6) return 'السبت للخميس';
+    return [for (final (d, name) in _weekDays) if (days.contains(d)) name].join('، ');
+  }
+
+  Future<void> _editWorkDays(AdminLine line) async {
+    final days = {...line.workDays};
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, set) => AppDialog(title: 'أيام دوام ${line.name}', children: [
+          Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
+            for (final (d, name) in _weekDays)
+              Press(
+                radius: 20,
+                color: days.contains(d) ? C.navy : C.bg,
+                onTap: () => set(() => days.contains(d) ? days.remove(d) : days.add(d)),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  child: Text(name, style: ts(14, weight: FontWeight.w800, color: days.contains(d) ? C.white : C.ink)),
+                ),
+              ),
+          ]),
+          const SizedBox(height: 10),
+          Text('بالأيام التانية الموظف بيشوف «ما في دوام»، وما بيوصلك «ما بدأ».',
+              textAlign: TextAlign.center, style: ts(13, color: C.muted)),
+        ], actions: [
+          Btn('احفظ', height: 48, size: 15, onTap: days.isEmpty ? null : () => Navigator.pop(context, true)),
+          Btn('إلغاء', kind: Kind.soft, height: 48, size: 15, onTap: () => Navigator.pop(context, false)),
+        ]),
+      ),
+    );
+    if (ok == true) await _change(() => state.backend.adminSetWorkDays(_token, line.id, days.toList()..sort()));
+  }
+
   Widget _stations(AdminOverview data) {
     final line = _line;
     final stations = line?.stations ?? const <Station>[];
@@ -438,6 +620,9 @@ class _AdminShellState extends State<AdminShell> {
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 16, 0),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Pill('أيام الدوام: ${_daysText(line.workDays)}',
+                icon: Icons.calendar_today_rounded, background: C.white, size: 14, onTap: () => _editWorkDays(line)),
+            const SizedBox(height: 6),
             Text('وقت حضور السواق', style: ts(14, weight: FontWeight.w800, color: C.ink)),
             const SizedBox(height: 4),
             Row(children: [
@@ -1126,7 +1311,7 @@ class _SmsTextsScreenState extends State<SmsTextsScreen> {
             const SizedBox(height: 6),
             DigitsField(key: const Key('contact-phone'), controller: _contact, hint: '05X XXX XXXX', maxLength: 15),
             const SizedBox(height: 4),
-            Text('بيشوفه الموظفين مع زر «اتصل بالمسؤول» لما الباص يخرب. إذا فاضي، ما في زر.',
+            Text('بيشوفه الموظفين مع زر «اتصل بالمسؤول» لما الباص يخرب أو ما يبدأ بموعده. إذا فاضي، ما في زر.',
                 style: ts(13, color: C.muted)),
           ]),
         ),

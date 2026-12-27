@@ -64,7 +64,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
       state == AppLifecycleState.resumed ? _c.resume() : _c.pause();
 
   void _onChange() {
-    if (_c.expired && !widget.preview) widget.state.forgetRider();
+    if (_c.expired && !widget.preview) widget.state.forgetRider(kicked: true);
   }
 
   @override
@@ -94,7 +94,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
               },
               onSkip: () => setState(() => _skippedPick = true),
               onBack: widget.preview ? _back : null,
-              onChangeCode: widget.preview ? null : widget.state.forgetRider,
+              onChangeCode: widget.preview ? null : () => widget.state.forgetRider(),
             );
           }
           return Scaffold(backgroundColor: C.bg, body: _body(context));
@@ -159,7 +159,8 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
     final stations = _c.stations;
     final m = _c.myIndex;
     final mine = m >= 0 ? stations[m] : null;
-    final active = trip != null && phase != RiderPhase.waiting && phase != RiderPhase.loading && phase != RiderPhase.broken;
+    final noTrip = phase == RiderPhase.waiting || phase == RiderPhase.notStarted || phase == RiderPhase.off;
+    final active = trip != null && !noTrip && phase != RiderPhase.loading && phase != RiderPhase.broken;
     final bus = active ? describeBus(stations, trip) : null;
     Eta? eta;
     if (active && phase != RiderPhase.finished && m >= 0 && m > bus!.lastReached && _c.age! <= kNoEstimateAfter) {
@@ -183,7 +184,10 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
     } else if (phase == RiderPhase.waiting) {
       color = _c.unsure ? C.mustSoft : C.white;
       onHero = C.ink;
-    } else if (phase == RiderPhase.finished) {
+    } else if (phase == RiderPhase.notStarted) {
+      color = C.mustSoft;
+      onHero = C.ink;
+    } else if (phase == RiderPhase.finished || phase == RiderPhase.off) {
       color = C.greenSoft;
       onHero = C.ink;
     } else if (here) {
@@ -253,7 +257,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
                   onPressed: widget.preview && mine == null
                       ? _back
                       : _c.stations.isEmpty
-                          ? widget.state.forgetRider
+                          ? () => widget.state.forgetRider()
                           : _changeStop,
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Flexible(
@@ -371,6 +375,36 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
           _c.unsure
               ? const LiveLine('النت ضعيف، يمكن يكون طلع', color: C.amber, icon: Icons.wifi_off_rounded)
               : LiveLine('بنفحص لحالنا', color: C.muted, iconColor: C.green, pulse: true),
+        ]);
+      case RiderPhase.notStarted:
+        final start = _c.startMinute;
+        children.addAll([
+          over(back ? 'باص الرجعة' : 'متى بيوصلك؟'),
+          const SizedBox(height: 6),
+          big('الباص ما بدأ لسا', 36),
+          const SizedBox(height: 4),
+          Text(
+              start == null
+                  ? 'ما وصلنا إشي من السواق'
+                  : 'موعده ${clockMinutes(start).split(' ').first}، وما وصلنا إشي من السواق',
+              textAlign: TextAlign.center,
+              style: ts(16, weight: FontWeight.w700, color: fg)),
+          // مع رقم التواصل في زر تحت.
+          if (_c.snapshot?.contactPhone == null) ...[
+            const SizedBox(height: 6),
+            Text('اتصل بالمسؤول', textAlign: TextAlign.center, style: ts(18, weight: FontWeight.w800, color: C.red)),
+          ],
+          const SizedBox(height: 8),
+        ]);
+      case RiderPhase.off:
+        final holiday = _c.snapshot?.off == 'holiday';
+        children.addAll([
+          over('باص اليوم'),
+          const SizedBox(height: 6),
+          big(holiday ? 'اليوم عطلة' : 'اليوم ما في دوام', 40),
+          const SizedBox(height: 10),
+          Text('ما في باص اليوم', textAlign: TextAlign.center, style: ts(16, weight: FontWeight.w800, color: C.green)),
+          const SizedBox(height: 8),
         ]);
       case RiderPhase.broken:
         final custom = (_c.snapshot!.brokenText ?? kSmsBrokenDefault).replaceFirst('باصك: ', '');
@@ -500,11 +534,24 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
     String at(int minutes) => clockMinutes(minutes).split(' ').first;
     if (_c.dir == TripDir.back) return _backTip(v, at);
     switch (v.phase) {
-      case RiderPhase.loading || RiderPhase.broken:
+      case RiderPhase.loading || RiderPhase.broken || RiderPhase.notStarted || RiderPhase.off:
         return null;
       case RiderPhase.waiting:
         if (scheduled == null || v.mine == null) return null;
         final today = DateTime(now.year, now.month, now.day, scheduled ~/ 60, scheduled % 60);
+        final clockNow = _c.serverTime!.toLocal();
+        // ما بنقول «اطلع من البيت» لموعد فات.
+        if (clockNow.hour * 60 + clockNow.minute > scheduled) {
+          return _Tip(
+            'موعده المعتاد ${at(scheduled)}، وفات',
+            _c.unsure ? 'ما قدرنا نتأكد وين هو' : 'لسا ما طلع',
+            tone: _Tone.bad,
+            icon: Icons.warning_amber_rounded,
+          );
+        }
+        if (walk != null && leaveAt(today, walk).isBefore(clockNow)) {
+          return _Tip('اطلع من البيت هلأ', 'الباص عادة على محطتك ${at(scheduled)}', tag: 'المعتاد', tone: _Tone.ok);
+        }
         return _Tip(
           walk == null ? 'الباص عادة على محطتك ${at(scheduled)}' : 'اطلع من البيت ${clock(leaveAt(today, walk), period: false)}',
           walk == null ? 'اختار قديش مشيك، وبنقلك متى تطلع' : 'الباص عادة على محطتك ${at(scheduled)}',
@@ -592,6 +639,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
   Widget? _backTip(_View v, String Function(int) at) {
     final stations = _c.stations;
     if (stations.isEmpty || v.phase == RiderPhase.loading || v.phase == RiderPhase.broken) return null;
+    if (v.phase == RiderPhase.notStarted || v.phase == RiderPhase.off) return null;
     final leave = stations.first.depart ?? stations.first.arrive;
     final mine = v.mine?.arrive ?? v.mine?.depart;
     switch (v.phase) {
@@ -620,7 +668,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
     final tip = _tip(v);
     final children = <Widget>[];
     if (tip != null) children.addAll([tip, const SizedBox(height: 12)]);
-    if (v.phase == RiderPhase.broken) {
+    if (v.phase == RiderPhase.broken || v.phase == RiderPhase.notStarted) {
       final contact = _c.snapshot?.contactPhone;
       if (contact != null) {
         children.addAll([
@@ -676,7 +724,10 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
 
   RoadList _road(_View v) {
     final stations = _c.stations;
-    final trip = v.phase == RiderPhase.waiting || v.phase == RiderPhase.broken ? null : v.trip;
+    final trip = switch (v.phase) {
+      RiderPhase.waiting || RiderPhase.broken || RiderPhase.notStarted || RiderPhase.off => null,
+      _ => v.trip,
+    };
     final bus = trip == null ? null : v.bus;
     final last = bus?.lastReached ?? -1;
     TimeCell? clockCell(DateTime? t) => t == null ? null : TimeCell(clock(t, period: false));

@@ -48,7 +48,10 @@ class _DriverShellState extends State<DriverShell> with WidgetsBindingObserver {
   /// رجع من الإعدادات: بنفحص فوراً.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_c.checkDevice());
+    if (state != AppLifecycleState.resumed) return;
+    unawaited(_c.checkDevice());
+    // يمكن المسؤول حط بديل أو عطلة.
+    if (_c.trip == null) unawaited(_c.refreshHome());
   }
 
   void _onChange() {
@@ -159,6 +162,16 @@ class _LocationGate extends StatelessWidget {
 /// كبسة بالغلط بتكلف السواق رسائل، فبنتأكد إذا في رسائل رح تنبعت.
 Future<void> _start(BuildContext context, TripController controller) async {
   unawaited(HapticFeedback.mediumImpact());
+  final sub = controller.subBy;
+  if (sub != null &&
+      !await askDialog(context,
+          title: 'تبدأ الرحلة؟',
+          body: 'المسؤول حاط $sub سايق بدالك اليوم. إذا رجعت، خليه يلغي البديل.',
+          ok: 'ابدأ',
+          kind: Kind.primary)) {
+    return;
+  }
+  if (!context.mounted) return;
   final count = controller.startSmsCount;
   if (count > 0 &&
       !await askDialog(context,
@@ -221,6 +234,19 @@ class _StartView extends StatelessWidget {
                   if (alert) ...[_DeviceAlert(controller: controller), const SizedBox(height: 10)],
                   if (controller.error != null) ...[
                     Notice(controller.error!, background: C.redSoft, foreground: C.red),
+                    const SizedBox(height: 10),
+                  ],
+                  if (controller.subFor != null) ...[
+                    Notice('اليوم إنت سايق بدال ${controller.subFor}، على خطه ولموظفينه'),
+                    const SizedBox(height: 10),
+                  ],
+                  if (controller.subBy != null) ...[
+                    Notice('اليوم ${controller.subBy} سايق بدالك', background: C.redSoft, foreground: C.red),
+                    const SizedBox(height: 10),
+                  ],
+                  if (controller.offReason != null) ...[
+                    Notice(controller.offReason == 'holiday' ? 'اليوم عطلة على خطك' : 'اليوم مش يوم دوام على خطك',
+                        background: C.greenSoft, foreground: C.green),
                     const SizedBox(height: 10),
                   ],
                   if (broken) ...[

@@ -77,11 +77,12 @@ Deno.serve(async (req) => {
   const secret = Deno.env.get("FIREBASE_SERVICE_ACCOUNT");
   if (req.method === "GET") return reply({ firebase: await checkAccount(secret) });
   if (!secret) return reply({ skipped: "no firebase account" });
-  const { token } = await req.json().catch(() => ({}));
-  if (typeof token !== "string") return reply({ error: "bad_input" }, 400);
+  // {cron:true}: العطلة و«ما بدأ». آمنة لأي حدا يناديها: كل تنبيه بينبعت مرة، وبس لما يصير وقته.
+  const { token, cron } = await req.json().catch(() => ({}));
+  if (!cron && typeof token !== "string") return reply({ error: "bad_input" }, 400);
 
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-  const { data, error } = await db.rpc("push_claim", { p_token: token });
+  const { data, error } = cron ? await db.rpc("push_claim_cron") : await db.rpc("push_claim", { p_token: token });
   if (error) {
     const denied = error.message === "unauthorized";
     return reply({ error: denied ? "unauthorized" : "server" }, denied ? 401 : 500);

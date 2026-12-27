@@ -859,8 +859,9 @@ void main() {
       expect(d.queue, isEmpty);
       await rider.refresh();
       expect(rider.phase, RiderPhase.finished);
+      // رحلة هالاتجاه خلصت اليوم: ما بنرجع نقول «لسا ما طلع».
       now = now.add(const Duration(hours: 1));
-      expect(rider.phase, RiderPhase.waiting);
+      expect(rider.phase, RiderPhase.finished);
       d.dispose();
       rider.dispose();
     });
@@ -916,6 +917,106 @@ void main() {
       final snap = await backend.riderSnapshot('rider:d1', 1);
       expect(snap.stations, isNotNull, reason: 'version changed, so stations are resent');
       expect((await backend.riderSnapshot('rider:d1', snap.version)).stations, isNull);
+    });
+  });
+  group('a day that does not go as planned', () {
+    Future<(DemoBackend, SharedPreferences, void Function(DateTime))> setup(DateTime start) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      var now = start;
+      final backend = DemoBackend(prefs, now: () => now);
+      await backend.adminSetStationTimes('admin', 's1', 7 * 60, 7 * 60);
+      await backend.adminSetStationTimes('admin', 's2', 7 * 60 + 10, 7 * 60 + 12);
+      return (backend, prefs, (DateTime t) => now = t);
+    }
+
+    test('bus not started five minutes after its time, holiday, and a finished trip', () async {
+      var clock = DateTime(2026, 12, 28, 7, 3);
+      final (backend, prefs, set) = await setup(clock);
+      final link = await backend.riderJoin('482715');
+      final c = RiderController(backend: backend, prefs: prefs, link: link, now: () => clock);
+      await c.refresh();
+      c.myStation = 's2';
+      expect(c.phase, RiderPhase.waiting);
+      clock = DateTime(2026, 12, 28, 7, 6);
+      set(clock);
+      await c.refresh();
+      expect(c.phase, RiderPhase.notStarted);
+      // معلومة قديمة والنت قاطع: ما بنقول «ما بدأ».
+      backend.offline = true;
+      clock = clock.add(const Duration(minutes: 3));
+      set(clock);
+      await c.refresh();
+      expect(c.phase, RiderPhase.waiting);
+      backend.offline = false;
+      await backend.adminSetHoliday('admin', 'line-morning', true);
+      await c.refresh();
+      expect(c.phase, RiderPhase.off);
+      await backend.adminSetHoliday('admin', 'line-morning', false);
+      await backend.driverSync('driver:d1',
+          const SyncBatch(tripId: 't1', startedAgo: Duration(minutes: 5), endedAgo: Duration.zero, events: []));
+      clock = clock.add(const Duration(minutes: 45));
+      set(clock);
+      await c.refresh();
+      expect(c.phase, RiderPhase.finished);
+      // يوم الجمعة مش دوام.
+      await backend.adminSetWorkDays('admin', 'line-morning', [6, 7, 1, 2, 3, 4]);
+      clock = DateTime(2027, 1, 1, 8, 0);
+      set(clock);
+      await c.refresh();
+      expect(c.phase, RiderPhase.off);
+      c.dispose();
+    });
+
+    test('the substitute drives the line for one day only', () async {
+      var clock = DateTime(2026, 12, 28, 6, 50);
+      final (backend, prefs, set) = await setup(clock);
+      final link = await backend.riderJoin('482715');
+      await backend.adminSetSub('admin', 'd1', 'd2');
+      await expectLater(backend.adminSetSub('admin', 'd2', 'd2'), completes);
+      final home = await backend.driverHome('driver:d2');
+      expect(home.subFor, 'السواق 1');
+      expect(home.employeeCode, '482715');
+      expect(home.stations.first.id, 's1');
+      expect((await backend.driverHome('driver:d1')).subBy, 'السواق 2');
+      await backend.driverSync('driver:d2',
+          const SyncBatch(tripId: 't2', startedAgo: Duration.zero, events: [(id: 'e', stationId: 's1', ago: Duration.zero)]));
+      expect((await backend.riderSnapshot(link.token, null)).trip!.reached.keys, ['s1']);
+      final report = await backend.adminReport('admin', DateTime(2026, 12, 28), DateTime(2026, 12, 28));
+      expect((report.trips.single.driver, report.trips.single.by), ('السواق 1', 'السواق 2'));
+
+      // البديل بيفتح تطبيقه تاني يوم بدون نت: بيرجع لخطه، وأرقام خط مبارح بتنمسح.
+      await backend.adminSmsAdd('admin', 'd1', '', '0599000001', 's2');
+      TripController open() => TripController(
+          backend: backend, prefs: prefs, token: 'driver:d2', sourceFor: (_) => NoLocation(), now: () => clock);
+      var d = open();
+      await d.load();
+      await d.refreshSms();
+      expect(d.subFor, 'السواق 1');
+      expect(d.smsSubs, hasLength(1));
+      d.dispose();
+      clock = DateTime(2026, 12, 29, 6, 50);
+      set(clock);
+      backend.offline = true;
+      d = open();
+      await d.load();
+      expect(d.subFor, isNull);
+      expect(d.smsSubs, isEmpty);
+      d.dispose();
+      backend.offline = false;
+      expect((await backend.driverHome('driver:d2')).employeeCode, '615324');
+    });
+
+    test('a new employee code signs the old riders out', () async {
+      final (backend, _, _) = await setup(DateTime(2026, 12, 28, 6, 50));
+      final old = await backend.riderJoin('482715');
+      final code = await backend.adminNewEmployeeCode('admin', 'd1');
+      expect(code, isNot('482715'));
+      await expectLater(backend.riderSnapshot(old.token, null), throwsA(isA<AuthException>()));
+      await expectLater(backend.riderJoin('482715'), throwsA(isA<BackendException>()));
+      final fresh = await backend.riderJoin(code);
+      expect(fresh.token, isNot(old.token));
+      await backend.riderSnapshot(fresh.token, null);
     });
   });
 }

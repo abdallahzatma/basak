@@ -27,6 +27,15 @@ class _JoinScreenState extends State<JoinScreen> {
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.state.kicked) {
+      widget.state.kicked = false;
+      _error = 'الكود تغيّر. اطلب الكود الجديد من المسؤول';
+    }
+  }
+
+  @override
   void dispose() {
     _code.dispose();
     _focus.dispose();

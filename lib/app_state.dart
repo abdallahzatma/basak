@@ -102,7 +102,11 @@ class AppState extends ChangeNotifier {
     unawaited(flushLeft());
   }
 
-  Future<void> forgetRider() async {
+  /// انسحب دخول الموظف (كود جديد أو انحذف السواق): بنحكيله ليش.
+  bool kicked = false;
+
+  Future<void> forgetRider({bool kicked = false}) async {
+    this.kicked = kicked;
     final r = rider;
     rider = null;
     await prefs.remove('rider');
