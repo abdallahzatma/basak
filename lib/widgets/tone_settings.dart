@@ -87,3 +87,32 @@ class _ToneSettingsState extends State<ToneSettings> {
     ]);
   }
 }
+
+/// سطر «النغمة»، بيفتح خياراتها.
+class ToneRow extends StatefulWidget {
+  const ToneRow({super.key});
+
+  @override
+  State<ToneRow> createState() => _ToneRowState();
+}
+
+class _ToneRowState extends State<ToneRow> {
+  String? _name;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
+    final t = await alarmTone();
+    if (mounted) setState(() => _name = t?.name);
+  }
+
+  @override
+  Widget build(BuildContext context) => SettingRow('النغمة', value: _name ?? 'منبّه الموبايل', onTap: () async {
+        await showAppSheet<void>(context, title: 'نغمة المنبّه', builder: (context) => const ToneSettings());
+        await _refresh();
+      });
+}

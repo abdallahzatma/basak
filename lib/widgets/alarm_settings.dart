@@ -57,8 +57,6 @@ class AlarmSettings extends StatelessWidget {
     return m;
   }
 
-  static const _days = [(6, 'السبت'), (7, 'الأحد'), (1, 'الإثنين'), (2, 'التلاتا'), (3, 'الأربعا'), (4, 'الخميس'), (5, 'الجمعة')];
-
   Future<void> _set(BuildContext context, ShiftPlan plan) async {
     if (!await onSet(plan) && context.mounted) {
       toast(context, 'اسمح للتطبيق بالإشعارات عشان المنبّه يرن');
@@ -70,89 +68,116 @@ class AlarmSettings extends StatelessWidget {
     return t == null ? null : t.hour * 60 + t.minute;
   }
 
-  ShiftPlan _toggle(ShiftPlan plan, int day) =>
-      plan.copyWith(days: plan.days.contains(day) ? ([...plan.days]..remove(day)) : [...plan.days, day]);
+  Future<void> _editDays(BuildContext context) async {
+    final days = {...plan.days};
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, set) => AppDialog(title: 'أيام المنبّه', children: [
+          DayChips(days: days, onToggle: (d) => set(() => days.contains(d) ? days.remove(d) : days.add(d))),
+        ], actions: [
+          Btn('احفظ', height: 48, size: 15, onTap: days.isEmpty ? null : () => Navigator.pop(context, true)),
+          Btn('إلغاء', kind: Kind.soft, height: 48, size: 15, onTap: () => Navigator.pop(context, false)),
+        ]),
+      ),
+    );
+    if (ok == true && context.mounted) await _set(context, plan.copyWith(days: days.toList()..sort()));
+  }
 
-  Widget _chip(String label, bool on, VoidCallback onTap) =>
-      Pill(label, size: 13, background: on ? C.navy : C.bg, foreground: on ? C.white : C.ink, onTap: onTap);
+  Future<void> _editLead(BuildContext context) async {
+    final picked = await showAppSheet<int>(
+      context,
+      title: 'يرن قبل الوقت بـ',
+      builder: (context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        RowCard([
+          for (final lead in _leads)
+            SettingRow(leadText(lead),
+                trailing: Icon(plan.lead == lead ? Icons.check_rounded : null, color: C.navy),
+                onTap: () => Navigator.pop(context, lead)),
+          SettingRow(_leads.contains(plan.lead) ? 'غيرها' : 'غيرها (${leadText(plan.lead)})',
+              onTap: () => Navigator.pop(context, -1)),
+        ]),
+      ]),
+    );
+    if (picked == null || !context.mounted) return;
+    final lead = picked == -1 ? await _askLead(context, plan.lead) : picked;
+    if (lead != null && context.mounted) await _set(context, plan.copyWith(lead: lead));
+  }
 
-  Widget _chips(List<Widget> chips) => Row(children: [
-        for (final (i, chip) in chips.indexed) ...[if (i > 0) const SizedBox(width: 6), Expanded(child: chip)],
-      ]);
-
-  Widget _row(String label, String value, VoidCallback onTap, {VoidCallback? onClear}) => Row(children: [
-        Expanded(child: Text(label, style: ts(15, weight: FontWeight.w700, color: C.ink))),
-        if (onClear != null)
-          IconButton(
-              tooltip: 'شيل $label',
-              onPressed: onClear,
-              icon: const Icon(Icons.close_rounded, size: 18, color: C.muted)),
-        Pill(value, size: 15, onTap: onTap),
-      ]);
+  static String leadText(int m) => m == 60 ? 'ساعة' : minutesText(Duration(minutes: m));
 
   @override
   Widget build(BuildContext context) {
     final next = plan.next(DateTime.now());
     final evening = plan.evening;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SwitchRow(
-        icon: Icons.alarm_rounded,
-        title: title,
-        subtitle: subtitle,
-        value: plan.on,
-        onChanged: (v) => _set(context, plan.copyWith(on: v)),
-      ),
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      RowCard([
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          child: SwitchRow(
+            title: title,
+            subtitle: subtitle,
+            value: plan.on,
+            onChanged: (v) => _set(context, plan.copyWith(on: v)),
+          ),
+        ),
+        if (plan.on) ...[
+          if (goLocked case final locked?)
+            SettingRow(locked, value: clockMinutes(plan.morning), onTap: () => toast(context, lockedNote))
+          else
+            SettingRow(goLabel, value: clockMinutes(plan.morning), onTap: () async {
+              final t = await _pick(context, plan.morning);
+              if (t != null && context.mounted) await _set(context, plan.copyWith(morning: t));
+            }),
+          if (backLocked case final locked?)
+            SettingRow(locked, value: clockMinutes(evening!), onTap: () => toast(context, lockedNote))
+          else
+            SettingRow(
+              backLabel,
+              value: evening == null ? 'ضيف' : clockMinutes(evening),
+              trailing: evening == null
+                  ? null
+                  : IconButton(
+                      tooltip: 'شيل $backLabel',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _set(context, plan.copyWith(evening: () => null)),
+                      icon: const Icon(Icons.close_rounded, size: 18, color: C.muted)),
+              onTap: () async {
+                final t = await _pick(context, evening ?? 15 * 60);
+                if (t != null && context.mounted) await _set(context, plan.copyWith(evening: () => t));
+              },
+            ),
+          SettingRow('أيام المنبّه', subtitle: daysText(plan.days), onTap: () => _editDays(context)),
+          SettingRow('يرن قبل الوقت بـ', value: leadText(plan.lead), onTap: () => _editLead(context)),
+          const ToneRow(),
+        ],
+      ]),
       if (plan.on) ...[
-        const Divider(color: C.line),
-        if (goLocked case final locked?)
-          _row(locked, clockMinutes(plan.morning), () => toast(context, lockedNote))
-        else
-          _row(goLabel, clockMinutes(plan.morning), () async {
-            final t = await _pick(context, plan.morning);
-            if (t != null && context.mounted) await _set(context, plan.copyWith(morning: t));
-          }),
-        const SizedBox(height: 8),
-        if (backLocked case final locked?)
-          _row(locked, clockMinutes(evening!), () => toast(context, lockedNote))
-        else
-          _row(backLabel, evening == null ? 'ضيف' : clockMinutes(evening), () async {
-            final t = await _pick(context, evening ?? 15 * 60);
-            if (t != null && context.mounted) await _set(context, plan.copyWith(evening: () => t));
-          }, onClear: evening == null ? null : () => _set(context, plan.copyWith(evening: () => null))),
-        const SizedBox(height: 12),
-        Text('أيام المنبّه', style: ts(13, weight: FontWeight.w700, color: C.muted)),
-        const SizedBox(height: 6),
-        _chips([
-          for (final (day, name) in _days.take(4))
-            _chip(name, plan.days.contains(day), () => _set(context, _toggle(plan, day))),
-        ]),
-        const SizedBox(height: 6),
-        _chips([
-          for (final (day, name) in _days.skip(4))
-            _chip(name, plan.days.contains(day), () => _set(context, _toggle(plan, day))),
-        ]),
-        const SizedBox(height: 12),
-        Text('يرن قبل الوقت بـ', style: ts(13, weight: FontWeight.w700, color: C.muted)),
-        const SizedBox(height: 6),
-        _chips([
-          for (final lead in _leads.take(3))
-            _chip(lead == 10 ? '10 دقايق' : '$lead دقيقة', plan.lead == lead, () => _set(context, plan.copyWith(lead: lead))),
-        ]),
-        const SizedBox(height: 6),
-        _chips([
-          for (final lead in _leads.skip(3))
-            _chip(lead == 60 ? 'ساعة' : '$lead دقيقة', plan.lead == lead, () => _set(context, plan.copyWith(lead: lead))),
-          _chip(_leads.contains(plan.lead) ? 'غيرها' : '${plan.lead} د', !_leads.contains(plan.lead), () async {
-            final m = await _askLead(context, plan.lead);
-            if (m != null && context.mounted) await _set(context, plan.copyWith(lead: m));
-          }),
-        ]),
-        const Divider(color: C.line),
-        const ToneSettings(),
         const SizedBox(height: 8),
         Text(next == null ? 'اختار يوم واحد على الأقل' : 'المنبّه الجاي: ${dayName(next)}، ${clock(next)}',
             textAlign: TextAlign.center, style: ts(13, weight: FontWeight.w800, color: C.green)),
       ],
     ]);
   }
+}
+
+/// أيام الأسبوع، بتختار منها.
+class DayChips extends StatelessWidget {
+  const DayChips({super.key, required this.days, required this.onToggle});
+
+  final Set<int> days;
+  final ValueChanged<int> onToggle;
+
+  @override
+  Widget build(BuildContext context) => Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
+        for (final (d, name) in kWeekDays)
+          Press(
+            color: days.contains(d) ? C.navy : C.bg,
+            onTap: () => onToggle(d),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              child: Text(name, style: ts(13, weight: FontWeight.w800, color: days.contains(d) ? C.white : C.ink)),
+            ),
+          ),
+      ]);
 }

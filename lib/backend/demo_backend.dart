@@ -454,6 +454,7 @@ class DemoBackend implements Backend {
       typical: _typical(line),
       typicalBack: _typical(line, TripDir.back),
       off: _off(line),
+      driver: (_find('drivers', (x) => x['id'] == _subsOn(_now())[d['id']]) ?? d)['name'] as String,
     );
   }
 
@@ -556,6 +557,22 @@ class DemoBackend implements Backend {
           }
       ],
     });
+  }
+
+  @override
+  Future<void> driverSetHoliday(String token, bool on) async {
+    final d = _acting(token);
+    final shared = _list('drivers').any((x) => x['id'] != d['id'] && x['line_id'] == d['line_id'] && (x['riders'] as int? ?? 0) > 0);
+    if (shared) throw BackendException(backendMessage('line_shared'));
+    _line(d['line_id'] as String)['holiday_on'] = on ? dayKey(_now()) : null;
+    await _save();
+  }
+
+  @override
+  Future<String> driverNewEmployeeCode(String token) async {
+    final me = _driver(token);
+    if (_actingOn(me, _now()) != me) throw BackendException(backendMessage('sub_no_code'));
+    return adminNewEmployeeCode('admin', me['id'] as String);
   }
 
   @override

@@ -255,6 +255,7 @@ class RiderSnapshot {
     this.smsListed,
     this.contactPhone,
     this.off,
+    this.driver,
   });
 
   /// رقم التواصل اللي حطه المسؤول للموظفين.
@@ -262,6 +263,9 @@ class RiderSnapshot {
 
   /// 'holiday' أو 'weekly' إذا اليوم ما في باص.
   final String? off;
+
+  /// مين سايق اليوم.
+  final String? driver;
 
   /// رسائل السواق مفعّلة؟ null يعني ما بنعرف.
   final bool? smsOn;
@@ -296,6 +300,7 @@ class RiderSnapshot {
         'sms_listed': smsListed,
         'contact_phone': contactPhone,
         'off': off,
+        'driver': driver,
         'now': serverNow.toUtc().toIso8601String(),
         'line_name': lineName,
         'version': version,
@@ -317,6 +322,7 @@ class RiderSnapshot {
         smsListed: j['sms_listed'] as bool?,
         contactPhone: j['contact_phone'] as String?,
         off: j['off'] as String?,
+        driver: j['driver'] as String?,
       );
 }
 

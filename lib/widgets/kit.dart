@@ -103,7 +103,7 @@ class BrandLock extends StatelessWidget {
 
 // ---------- الأزرار ----------
 
-enum Kind { primary, brand, ghost, soft, danger, dangerLine, white, leaf }
+enum Kind { primary, brand, ghost, soft, danger, dangerLine, white, leaf, outline }
 
 (Color, Color, Color) _colors(Kind k) => switch (k) {
       Kind.primary => (C.navy, C.white, C.navy),
@@ -114,11 +114,12 @@ enum Kind { primary, brand, ghost, soft, danger, dangerLine, white, leaf }
       Kind.dangerLine => (C.white, C.red, const Color(0xFFE9B9B0)),
       Kind.white => (C.white, C.red, C.white),
       Kind.leaf => (C.green, C.white, C.green),
+      Kind.outline => (C.white, C.navy, C.navy),
     };
 
 /// أي اشي بينكبس: بيصغر شوي تحت الإصبع.
 class Press extends StatefulWidget {
-  const Press({super.key, required this.child, this.onTap, this.onLongPress, this.radius = 14, this.color, this.side});
+  const Press({super.key, required this.child, this.onTap, this.onLongPress, this.radius = 16, this.color, this.side});
 
   final Widget child;
   final VoidCallback? onTap;
@@ -155,7 +156,7 @@ class _PressState extends State<Press> {
 
 class Btn extends StatelessWidget {
   const Btn(this.label,
-      {super.key, this.onTap, this.kind = Kind.primary, this.icon, this.height = 52, this.size = 16, this.radius = 14});
+      {super.key, this.onTap, this.kind = Kind.primary, this.icon, this.height = 52, this.size = 16, this.radius = 16});
 
   final String label;
   final VoidCallback? onTap;
@@ -238,7 +239,7 @@ class SquareButton extends StatelessWidget {
           onTap: onTap,
           color: C.white,
           side: const BorderSide(color: C.line),
-          child: SizedBox(width: 44, height: 44, child: Icon(icon, size: 22, color: color, semanticLabel: tooltip)),
+          child: SizedBox(width: 48, height: 48, child: Icon(icon, size: 24, color: color, semanticLabel: tooltip)),
         ),
       );
 }
@@ -356,7 +357,7 @@ class AppPage extends StatelessWidget {
 }
 
 class Panel extends StatelessWidget {
-  const Panel({super.key, required this.child, this.color = C.white, this.padding = const EdgeInsets.all(14), this.radius = 18, this.border = C.line, this.borderWidth = 1});
+  const Panel({super.key, required this.child, this.color = C.white, this.padding = const EdgeInsets.all(16), this.radius = 16, this.border = C.line, this.borderWidth = 1});
 
   final Widget child;
   final Color color;
@@ -389,7 +390,7 @@ class Notice extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(14)),
+        decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(16)),
         child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           if (icon != null) ...[Icon(icon, size: 20, color: foreground), const SizedBox(width: 10)],
           Flexible(
@@ -467,7 +468,17 @@ class _SkeletonState extends State<Skeleton> with SingleTickerProviderStateMixin
 
 /// اختيار واحد من كم خيار جنب بعض.
 class Segmented<T> extends StatelessWidget {
-  const Segmented({super.key, required this.options, required this.value, required this.onChanged, this.selected = C.navy, this.selectedText = C.white});
+  const Segmented(
+      {super.key,
+      required this.options,
+      required this.value,
+      required this.onChanged,
+      this.selected = C.navy,
+      this.selectedText = C.white,
+      this.outlined = false});
+
+  /// علبة بيضا بإطار، والمختار إطاره كحلي (بدون تعبئة).
+  final bool outlined;
 
   final List<(T, String, String?)> options;
   final T value;
@@ -478,7 +489,10 @@ class Segmented<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(4),
-        decoration: BoxDecoration(color: C.bg, borderRadius: BorderRadius.circular(18)),
+        decoration: BoxDecoration(
+            color: outlined ? C.white : C.bg,
+            borderRadius: BorderRadius.circular(16),
+            border: outlined ? Border.all(color: C.line) : null),
         child: Row(children: [
           for (final (v, label, sub) in options)
             Expanded(
@@ -493,11 +507,16 @@ class Segmented<T> extends StatelessWidget {
                     constraints: const BoxConstraints(minHeight: 40),
                     padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
                     decoration: BoxDecoration(
-                        color: v == value ? selected : selected.withValues(alpha: 0), borderRadius: BorderRadius.circular(14)),
+                        color: v == value ? (outlined ? C.white : selected) : selected.withValues(alpha: 0),
+                        border: outlined ? Border.all(color: v == value ? C.navy : C.white.withValues(alpha: 0), width: 2) : null,
+                        borderRadius: BorderRadius.circular(14)),
                     child: Column(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
                       Text(label,
                           maxLines: 1,
-                          style: ts(15, weight: FontWeight.w800, color: v == value ? selectedText : C.ink, height: 1.3)),
+                          style: ts(16,
+                              weight: v == value || !outlined ? FontWeight.w800 : FontWeight.w500,
+                              color: v == value ? (outlined ? C.navy : selectedText) : (outlined ? C.muted : C.ink),
+                              height: 1.3)),
                       if (sub != null)
                         Text(sub, style: ts(13, color: v == value ? selectedText.withValues(alpha: .8) : C.muted)),
                     ]),
@@ -650,6 +669,103 @@ class CodeTiles extends StatelessWidget {
               decoration: BoxDecoration(color: C.ink, borderRadius: BorderRadius.circular(14)),
               child: Text(d, style: ts(28, weight: FontWeight.w800, color: C.must, height: 1.2)),
             ),
+        ]),
+      );
+}
+
+// ---------- سطور بتفتح ----------
+
+/// عنوان صغير فوق مجموعة سطور.
+class SectionLabel extends StatelessWidget {
+  const SectionLabel(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+        child: Text(text, style: ts(13, weight: FontWeight.w800, color: C.muted)),
+      );
+}
+
+/// سطر واحد بيفتح إشي: عنوان، وتحته ملخص، أو قيمة بآخره.
+class SettingRow extends StatelessWidget {
+  const SettingRow(this.title,
+      {super.key,
+      this.subtitle,
+      this.value,
+      this.subColor = C.muted,
+      this.icon,
+      this.titleColor = C.ink,
+      this.big = false,
+      this.trailing,
+      this.onTap});
+
+  /// زر صغير مكان السهم.
+  final Widget? trailing;
+
+  final String title;
+  final String? subtitle;
+  final String? value;
+  final Color subColor;
+  final IconData? icon;
+  final Color titleColor;
+
+  /// القيمة كبيرة (الكود).
+  final bool big;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 56),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(children: [
+              if (icon != null) ...[Icon(icon, size: 24, color: C.ink), const SizedBox(width: 12)],
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Text(title, style: ts(16, weight: FontWeight.w700, color: titleColor)),
+                  if (subtitle != null)
+                    Text(subtitle!, maxLines: 2, overflow: TextOverflow.ellipsis, style: ts(13, color: subColor)),
+                ]),
+              ),
+              if (value != null) ...[
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(value!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ts(big ? 22 : 16, weight: big ? FontWeight.w800 : FontWeight.w700, color: big ? C.ink : C.muted)),
+                ),
+              ],
+              if (trailing != null)
+                trailing!
+              else if (onTap != null) ...[
+                const SizedBox(width: 4),
+                const Icon(Icons.chevron_left_rounded, size: 22, color: C.muted),
+              ],
+            ]),
+          ),
+        ),
+      );
+}
+
+/// سطور جوا كرت واحد، بينهم خط.
+class RowCard extends StatelessWidget {
+  const RowCard(this.rows, {super.key});
+
+  final List<Widget> rows;
+
+  @override
+  Widget build(BuildContext context) => Panel(
+        padding: EdgeInsets.zero,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final (i, row) in rows.indexed) ...[
+            if (i > 0) const Divider(height: 1, indent: 16, endIndent: 16, color: C.line),
+            row,
+          ],
         ]),
       );
 }

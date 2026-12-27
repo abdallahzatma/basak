@@ -9,14 +9,16 @@ import 'package:share_plus/share_plus.dart';
 import '../app_state.dart';
 import '../core/direction.dart';
 import 'permissions_screen.dart';
+import '../backend/backend.dart';
 import '../backend/demo_backend.dart';
 import '../config.dart';
 import '../core/arabic.dart';
-import '../core/report.dart';
+import '../core/shift.dart';
 import '../core/smart.dart';
 import '../driver/device_guard.dart';
 import '../driver/trip_controller.dart';
 import '../models.dart';
+import '../sound.dart';
 import '../theme.dart';
 import '../widgets/alarm_settings.dart';
 import '../widgets/kit.dart';
@@ -126,7 +128,7 @@ class _LocationGate extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
             Container(
               padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(color: C.red, borderRadius: BorderRadius.circular(26)),
+              decoration: BoxDecoration(color: C.red, borderRadius: BorderRadius.circular(16)),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 const Icon(Icons.location_off_rounded, size: 72, color: C.white),
                 const SizedBox(height: 12),
@@ -192,138 +194,170 @@ class _StartView extends StatelessWidget {
   final AppState state;
   final TripController controller;
 
-  void _settings(BuildContext context) {
-    if (controller.smsOn) unawaited(controller.refreshSms());
-    Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => DriverSettingsScreen(state: state, controller: controller)));
-  }
-
   @override
   Widget build(BuildContext context) {
     final home = controller.home;
     final height = MediaQuery.sizeOf(context).height;
     final broken = controller.brokenAt != null;
     final alert = controller.gpsOff || controller.dataOff;
+    final offline = !controller.online && !alert;
+    final off = controller.offReason;
     final hour = DateTime.now().hour;
     final name = home?.driverName ?? state.staff?.name ?? '';
-    final button = (height * .21).clamp(124.0, 184.0);
+    final button = (height * .24).clamp(136.0, 200.0);
+    const gap = SizedBox(height: 16);
     return SafeArea(
       child: Column(children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
           child: Row(children: [
             const LogoBox(size: 40),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('${hour < 12 ? 'صباح الخير' : 'مسا الخير'}، $name',
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(19, weight: FontWeight.w800, color: C.ink)),
-                const NowLine(period: false, weight: FontWeight.w500),
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(22, weight: FontWeight.w800, color: C.ink)),
+                const NowLine(period: true, weight: FontWeight.w500),
               ]),
             ),
-            SquareButton(Icons.settings_outlined, tooltip: 'الإعدادات', onTap: () => _settings(context)),
+            SquareButton(Icons.settings_outlined, tooltip: 'الإعدادات', onTap: () => _openSettings(context, state, controller)),
           ]),
         ),
         Expanded(
-          child: LayoutBuilder(
-            builder: (context, box) => SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: box.maxHeight - 12),
+          child: CustomScrollView(slivers: [
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  if (alert) ...[_DeviceAlert(controller: controller), const SizedBox(height: 10)],
+                  if (alert) ...[_DeviceAlert(controller: controller), gap],
                   if (controller.error != null) ...[
                     Notice(controller.error!, background: C.redSoft, foreground: C.red),
-                    const SizedBox(height: 10),
+                    gap,
                   ],
-                  if (controller.subFor != null) ...[
-                    Notice('اليوم إنت سايق بدال ${controller.subFor}، على خطه ولموظفينه'),
-                    const SizedBox(height: 10),
+                  if (offline) ...[
+                    const Notice('النت قاطع. ابدأ عادي، وكل شي بينبعت لما يرجع', icon: Icons.wifi_off_rounded),
+                    gap,
                   ],
-                  if (controller.subBy != null) ...[
-                    Notice('اليوم ${controller.subBy} سايق بدالك', background: C.redSoft, foreground: C.red),
-                    const SizedBox(height: 10),
-                  ],
-                  if (controller.offReason != null) ...[
-                    Notice(controller.offReason == 'holiday' ? 'اليوم عطلة على خطك' : 'اليوم مش يوم دوام على خطك',
+                  if (off != null) ...[
+                    Notice(off == 'holiday' ? 'اليوم عطلة على خطك' : 'اليوم مش يوم دوام على خطك',
                         background: C.greenSoft, foreground: C.green),
-                    const SizedBox(height: 10),
+                    gap,
                   ],
                   if (broken) ...[
                     _BrokenNote(controller: controller),
-                    const SizedBox(height: 10),
+                    gap,
                   ] else ...[
                     if (controller.fixPending) ...[
                       const Notice('خبر التصليح بيوصل للموظفين لما يرجع النت', background: C.greenSoft, foreground: C.green),
-                      const SizedBox(height: 10),
+                      gap,
                     ],
-                    Container(
-                      decoration: BoxDecoration(color: const Color(0xFFE9E8E2), borderRadius: BorderRadius.circular(18)),
-                      child: Segmented<TripDir>(
-                        options: const [(TripDir.go, 'الصبح: للشغل', null), (TripDir.back, 'المسا: رجعة', null)],
-                        value: controller.nextDir,
-                        selected: C.white,
-                        selectedText: C.navy,
-                        onChanged: controller.pickDir,
-                      ),
+                    Segmented<TripDir>(
+                      options: const [(TripDir.go, 'الصبح: للشغل', null), (TripDir.back, 'المسا: رجعة', null)],
+                      value: controller.nextDir,
+                      outlined: true,
+                      onChanged: controller.pickDir,
                     ),
-                    const SizedBox(height: 10),
-                    if (!alert) ...[_NextTrip(controller: controller), const SizedBox(height: 10)],
-                    _DutyCard(controller: controller),
+                    gap,
+                    Panel(
+                      padding: EdgeInsets.zero,
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        _NextTrip(controller: controller),
+                        const Divider(height: 1, indent: 16, endIndent: 16, color: C.line),
+                        _DutyRow(controller: controller),
+                      ]),
+                    ),
+                    gap,
+                    RowCard([_ShiftRow(controller: controller)]),
                   ],
-                  const SizedBox(height: 14),
-                  Center(child: _StartButton(size: button, onTap: () => _start(context, controller))),
-                  const SizedBox(height: 14),
-                  Row(children: [
-                    Expanded(child: _Check('الموقع', !controller.gpsOff, controller.gpsOff ? 'مطفي' : 'شغال')),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _Check(
-                          'النت', controller.online && !controller.dataOff, !controller.online || controller.dataOff ? 'قاطع' : 'شغال'),
-                    ),
-                  ]),
-                  const SizedBox(height: 10),
-                  Text(
-                      !controller.online
-                          ? 'ابدأ عادي، وكل شي بينبعت لما يرجع النت'
-                          : 'كبسة وحدة، وبعدها ما تلمس الموبايل وإنت سايق',
-                      textAlign: TextAlign.center,
-                      style: ts(14, color: C.muted)),
-                  if (state.simulate)
-                    Text('محاكاة (تجربة)', textAlign: TextAlign.center, style: ts(13, color: C.muted)),
                   if (controller.queue.isNotEmpty) ...[
-                    const SizedBox(height: 10),
+                    gap,
                     const Notice('في رحلة محفوظة على الموبايل لسا ما انبعتت', icon: Icons.wifi_off_rounded),
                   ],
-                  _ShiftLine(state: state, controller: controller),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        _StartButton(size: button, onTap: () => _start(context, controller)),
+                        if (state.simulate) ...[
+                          const SizedBox(height: 8),
+                          Text('محاكاة (تجربة)', style: ts(13, color: C.muted)),
+                        ],
+                      ]),
+                    ),
+                  ),
                 ]),
               ),
             ),
-          ),
+          ]),
         ),
         if (!broken)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-            child: Press(
-              radius: 26,
-              color: C.redSoft,
-              onTap: () => _confirmBreakdown(context, controller),
-              child: SizedBox(
-                height: 52,
-                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  const Icon(Icons.warning_amber_rounded, color: C.red, size: 20),
-                  const SizedBox(width: 8),
-                  Text('الباص خربان', style: ts(15, weight: FontWeight.w800, color: C.red)),
-                ]),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Row(children: [
+              if (off != 'weekly') ...[
+                Expanded(
+                  child: _BottomButton(off == 'holiday' ? 'لغّي العطلة' : 'اليوم عطلة',
+                      color: C.ink, border: C.line, onTap: () => _confirmHoliday(context, controller, off != 'holiday')),
+                ),
+                const SizedBox(width: 16),
+              ],
+              Expanded(
+                child: _BottomButton('الباص خربان',
+                    color: C.red, border: const Color(0xFFE9B9B0), onTap: () => _confirmBreakdown(context, controller)),
               ),
-            ),
+            ]),
           ),
       ]),
     );
   }
 }
 
-/// رحلة السواق الجاية: متى، وباقي قديش، ومن وين لوين.
+void _openSettings(BuildContext context, AppState state, TripController controller) {
+  if (controller.smsOn) unawaited(controller.refreshSms());
+  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DriverSettingsScreen(state: state, controller: controller)));
+}
+
+class _BottomButton extends StatelessWidget {
+  const _BottomButton(this.label, {required this.color, required this.border, required this.onTap});
+
+  final String label;
+  final Color color;
+  final Color border;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Press(
+        color: C.white,
+        side: BorderSide(color: border, width: 2),
+        onTap: onTap,
+        child: SizedBox(
+          height: 56,
+          child: Center(child: Text(label, style: ts(16, weight: FontWeight.w800, color: color))),
+        ),
+      );
+}
+
+/// «اليوم عطلة»: بتوقّف تنبيه الموظفين، فبنتأكد قبلها.
+Future<void> _confirmHoliday(BuildContext context, TripController controller, bool on) async {
+  final ok = await askDialog(context,
+      title: on ? 'اليوم عطلة؟' : 'تلغي العطلة؟',
+      body: on
+          ? 'موظفين خطك بيوصلهم إشعار إنه ما في باص اليوم.${controller.smsOn ? ' ما بتنبعت رسائل SMS.' : ''}'
+          : 'بيوصل للموظفين إشعار إنه العطلة انلغت.',
+      ok: on ? 'أيوا، عطلة' : 'لغّي العطلة',
+      kind: Kind.primary);
+  if (!ok) return;
+  try {
+    await controller.setHoliday(on);
+  } on NetworkException {
+    if (context.mounted) toast(context, 'بدها نت. جرّب كمان شوي');
+  } on BackendException catch (e) {
+    if (context.mounted) toast(context, e.message);
+  }
+}
+
+/// رحلة السواق الجاية: متى، ومن وين لوين. بتفتح مواعيد المحطات.
 class _NextTrip extends StatefulWidget {
   const _NextTrip({required this.controller});
 
@@ -354,13 +388,11 @@ class _NextTripState extends State<_NextTrip> {
   @override
   Widget build(BuildContext context) {
     final home = controller.home;
-    const soft = Color(0xFFC9C8EE);
     if (home == null || home.stations.isEmpty) {
-      return Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(color: C.navy, borderRadius: BorderRadius.circular(26)),
+      return Padding(
+        padding: const EdgeInsets.all(16),
         child: Text(home == null ? 'عم نجيب خطك ومحطاتك' : 'لسا ما انضافت محطات لخطك. احكي مع المسؤول',
-            textAlign: TextAlign.center, style: ts(16, weight: FontWeight.w800, color: C.white)),
+            textAlign: TextAlign.center, style: ts(16, weight: FontWeight.w800, color: C.ink)),
       );
     }
     final route = controller.route;
@@ -368,51 +400,44 @@ class _NextTripState extends State<_NextTrip> {
     final now = DateTime.now();
     final until = leave == null ? null : leave - (now.hour * 60 + now.minute);
     final late = until != null && until <= -kLateMinutes && until > -120;
-    final pill = until == null
+    final soon = until == null
         ? null
         : late
             ? lateText(-until)
             : until > 0 && until <= 90
                 ? 'باقي ${minutesText(Duration(minutes: until))}'
                 : null;
-    Widget dot(Color c) => Container(width: 10, height: 10, decoration: BoxDecoration(color: c, shape: BoxShape.circle));
-    Widget name(String s) => Flexible(
-        flex: 4,
-        child: Text(s, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(14, weight: FontWeight.w800, color: C.white)));
-    return Press(
-      radius: 26,
-      color: C.navy,
+    // مين سايق: أنا، أو بدال حدا، أو حدا بدالي.
+    final (badge, badgeColor, badgeBg) = controller.subBy != null
+        ? ('${controller.subBy} سايق بدالك', C.red, C.redSoft)
+        : controller.subFor != null
+            ? ('إنت بدال ${controller.subFor}', C.green, C.greenSoft)
+            : ('إنت سواق اليوم', C.green, C.greenSoft);
+    return InkWell(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
       onTap: () => _showSchedule(context, route),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('رحلتك الجاية، ${home.lineName}',
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(14, weight: FontWeight.w700, color: soft)),
-                Text(leave == null ? stationsCount(home.stations.length) : clockMinutes(leave).split(' ').first,
-                    style: ts(leave == null ? 24 : 40, weight: FontWeight.w800, color: C.must, height: 1.3)),
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(13, color: C.muted)),
+                Text(leave == null ? stationsCount(home.stations.length) : clockMinutes(leave),
+                    style: ts(22, weight: FontWeight.w800, color: C.ink)),
+                if (soon != null) Text(soon, style: ts(13, weight: FontWeight.w800, color: late ? C.amber : C.green)),
               ]),
             ),
-            if (pill != null)
-              Pill(pill,
-                  background: late ? C.must : C.white.withValues(alpha: .14),
-                  foreground: late ? C.navy : C.white,
-                  size: 14,
-                  height: 32),
+            const SizedBox(width: 8),
+            Flexible(child: Pill(badge, background: badgeBg, foreground: badgeColor, size: 13)),
           ]),
-          Container(height: 1, color: C.white.withValues(alpha: .18), margin: const EdgeInsets.symmetric(vertical: 10)),
           Row(children: [
-            dot(C.leaf),
-            const SizedBox(width: 8),
-            name(route.first.name),
-            const SizedBox(width: 10),
-            Expanded(child: Container(height: 2, color: C.white.withValues(alpha: .35))),
-            const SizedBox(width: 10),
-            name(route.last.name),
-            const SizedBox(width: 8),
-            dot(C.must),
+            Expanded(
+              child: Text('من ${route.first.name} لـ ${route.last.name}',
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(13, color: C.muted)),
+            ),
+            const Icon(Icons.chevron_left_rounded, size: 22, color: C.muted),
           ]),
         ]),
       ),
@@ -439,8 +464,8 @@ void _showSchedule(BuildContext context, List<Station> stations) => showAppSheet
     );
 
 /// الدوام اللي حطه المسؤول، وزر «سجّل حضوري».
-class _DutyCard extends StatelessWidget {
-  const _DutyCard({required this.controller});
+class _DutyRow extends StatelessWidget {
+  const _DutyRow({required this.controller});
 
   final TripController controller;
 
@@ -449,23 +474,21 @@ class _DutyCard extends StatelessWidget {
     final back = controller.nextDir == TripDir.back;
     final report = back ? controller.home?.reportBackMin : controller.home?.reportMin;
     final present = controller.presentAt;
-    return Panel(
-      radius: 22,
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
       child: Row(children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(back ? 'دوام المسا' : 'دوام الصبح', style: ts(14, weight: FontWeight.w700, color: C.muted)),
-            Text(report == null ? 'سجّل لما توصل' : 'الحضور ${clockMinutes(report).split(' ').first}',
-                style: ts(18, weight: FontWeight.w800, color: C.navy)),
+            Text(back ? 'دوام المسا' : 'دوام الصبح', style: ts(13, color: C.muted)),
+            Text(report == null ? 'سجّل لما توصل' : 'الحضور ${clockMinutes(report)}',
+                style: ts(16, weight: FontWeight.w800, color: C.ink)),
           ]),
         ),
         const SizedBox(width: 8),
         AnimatedSwitcher(
           duration: anim(context, 300),
-          transitionBuilder: (child, a) => ScaleTransition(scale: CurvedAnimation(parent: a, curve: Curves.easeOutBack), child: child),
           child: present == null
-              ? Btn('سجّل حضوري', key: const Key('present'), height: 44, size: 15, onTap: () {
+              ? Btn('سجّل حضوري', key: const Key('present'), kind: Kind.outline, height: 48, onTap: () {
                   unawaited(HapticFeedback.lightImpact());
                   unawaited(controller.markPresent());
                 })
@@ -480,7 +503,50 @@ class _DutyCard extends StatelessWidget {
   }
 }
 
-/// الزر الكبير: دايرة بتنبض شوي.
+/// سطر المنبّه على الشاشة الرئيسية.
+class _ShiftRow extends StatelessWidget {
+  const _ShiftRow({required this.controller});
+
+  final TripController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final next = controller.shift.next(now);
+    final value = next == null
+        ? 'مطفي'
+        : DateUtils.isSameDay(next, now)
+            ? clock(next)
+            : '${kWeekDays.firstWhere((d) => d.$1 == next.weekday).$2} ${clock(next)}';
+    return SettingRow('منبّه الدوام',
+        icon: Icons.notifications_none_rounded, value: value, onTap: () => _openShiftAlarm(context, controller));
+  }
+}
+
+void _openShiftAlarm(BuildContext context, TripController controller) => Navigator.of(context).push(MaterialPageRoute<void>(
+    builder: (context) => ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) => AppPage(
+            background: C.bg,
+            header: AppHeader('منبّه الدوام', onBack: () => Navigator.of(context).pop()),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            children: [
+              AlarmSettings(
+                title: 'منبّه الدوام',
+                subtitle: 'بيرن قبل الدوام، حتى والتطبيق مسكر',
+                plan: controller.shift,
+                onSet: controller.setShift,
+                goLabel: 'دوام الصبح',
+                goLocked: controller.home?.reportMin == null ? null : 'حضور الصبح (من المسؤول)',
+                backLabel: 'دوام المسا',
+                backLocked: controller.home?.reportBackMin == null ? null : 'حضور المسا (من المسؤول)',
+                lockedNote: 'هالوقت المسؤول بغيّره',
+              ),
+            ],
+          ),
+        )));
+
+/// الزر الكبير.
 class _StartButton extends StatefulWidget {
   const _StartButton({required this.size, required this.onTap});
 
@@ -491,21 +557,8 @@ class _StartButton extends StatefulWidget {
   State<_StartButton> createState() => _StartButtonState();
 }
 
-class _StartButtonState extends State<_StartButton> with SingleTickerProviderStateMixin {
-  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800));
+class _StartButtonState extends State<_StartButton> {
   bool _down = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    motionOn(context) ? _c.repeat(reverse: true) : _c.value = 0;
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -516,137 +569,41 @@ class _StartButtonState extends State<_StartButton> with SingleTickerProviderSta
       child: AnimatedScale(
         scale: _down ? .95 : 1,
         duration: anim(context, 120),
-        child: SizedBox(
-          width: s + 36,
-          height: s + 36,
-          child: Stack(alignment: Alignment.center, children: [
-            Positioned.fill(
-              child: RepaintBoundary(
-                child: AnimatedBuilder(animation: _c, builder: (_, _) => CustomPaint(painter: _StartPainter(s / 2, _c.value))),
-              ),
-            ),
-            Material(
-              color: Colors.transparent,
-              shape: const CircleBorder(),
-              child: InkWell(
-                key: const Key('start-trip'),
-                customBorder: const CircleBorder(),
-                onTap: widget.onTap,
-                onHighlightChanged: (v) => setState(() => _down = v),
-                child: SizedBox(
-                  width: s,
-                  height: s,
-                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Container(
-                      width: s * .23,
-                      height: s * .23,
-                      decoration: const BoxDecoration(color: C.must, shape: BoxShape.circle),
-                      child: Directionality(
-                        textDirection: TextDirection.ltr,
-                        child: Icon(Icons.play_arrow_rounded, color: const Color(0xFF201E57), size: s * .18),
-                      ),
-                    ),
-                    SizedBox(height: s * .05),
-                    ExcludeSemantics(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text('ابدأ الرحلة', style: ts(math.max(20, s / 7.1), weight: FontWeight.w800, color: C.white)),
-                        ),
-                      ),
-                    ),
-                  ]),
+        child: Material(
+          color: C.navy,
+          shape: const CircleBorder(),
+          child: InkWell(
+            key: const Key('start-trip'),
+            customBorder: const CircleBorder(),
+            onTap: widget.onTap,
+            onHighlightChanged: (v) => setState(() => _down = v),
+            child: SizedBox(
+              width: s,
+              height: s,
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Container(
+                  width: s * .2,
+                  height: s * .2,
+                  decoration: const BoxDecoration(color: C.must, shape: BoxShape.circle),
+                  child: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Icon(Icons.play_arrow_rounded, color: C.navy, size: s * .15),
+                  ),
                 ),
-              ),
+                SizedBox(height: s * .08),
+                ExcludeSemantics(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('ابدأ الرحلة', style: ts(22, weight: FontWeight.w800, color: C.white)),
+                    ),
+                  ),
+                ),
+              ]),
             ),
-          ]),
-        ),
-      ),
-    );
-  }
-}
-
-class _StartPainter extends CustomPainter {
-  const _StartPainter(this.r, this.pulse);
-
-  final double r;
-  final double pulse;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = size.center(Offset.zero);
-    final k = Curves.easeInOut.transform(pulse);
-    canvas.drawCircle(
-        c,
-        r + 14 + 4 * k,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2
-          ..color = C.navy.withValues(alpha: .16 - .08 * k));
-    canvas.drawCircle(c, r + 9 + 2 * k, Paint()..color = C.navy.withValues(alpha: .09));
-    canvas.drawCircle(c + const Offset(0, 5), r, Paint()..color = const Color(0x38201E57));
-    canvas.drawCircle(
-        c,
-        r,
-        Paint()
-          ..shader = const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF4A47B5), Color(0xFF201E57)])
-              .createShader(Rect.fromCircle(center: c, radius: r)));
-    canvas.drawArc(
-        Rect.fromCircle(center: c, radius: r - 8),
-        -math.pi / 2,
-        math.pi * 1.4,
-        false,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3
-          ..strokeCap = StrokeCap.round
-          ..color = C.must);
-  }
-
-  @override
-  bool shouldRepaint(_StartPainter old) => old.pulse != pulse || old.r != r;
-}
-
-class _Check extends StatelessWidget {
-  const _Check(this.label, this.ok, this.word);
-
-  final String label;
-  final bool ok;
-  final String word;
-
-  @override
-  Widget build(BuildContext context) => AnimatedContainer(
-        duration: anim(context, 300),
-        height: 46,
-        decoration: ShapeDecoration(color: ok ? C.greenSoft : C.redSoft, shape: const StadiumBorder()),
-        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Icon(ok ? Icons.check_rounded : Icons.close_rounded, color: ok ? C.green : C.red, size: 22),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text('$label $word',
-                maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(15, weight: FontWeight.w800, color: ok ? C.green : C.red)),
           ),
-        ]),
-      );
-}
-
-/// سطر المنبّه على الشاشة الرئيسية.
-class _ShiftLine extends StatelessWidget {
-  const _ShiftLine({required this.state, required this.controller});
-
-  final AppState state;
-  final TripController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final next = controller.shift.next(DateTime.now());
-    return Center(
-      child: LinkText(
-        next == null ? 'شغّل منبّه الدوام' : 'المنبّه الجاي: ${dayName(next)}، ${clock(next)}',
-        color: C.navy,
-        onTap: () => Navigator.of(context)
-            .push(MaterialPageRoute<void>(builder: (_) => DriverSettingsScreen(state: state, controller: controller))),
+        ),
       ),
     );
   }
@@ -681,7 +638,7 @@ class _BrokenNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(color: C.redSoft, borderRadius: BorderRadius.circular(26)),
+        decoration: BoxDecoration(color: C.redSoft, borderRadius: BorderRadius.circular(16)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const Icon(Icons.warning_amber_rounded, color: C.red, size: 26),
           const SizedBox(height: 8),
@@ -711,7 +668,7 @@ class _DeviceAlert extends StatelessWidget {
     final gps = controller.gpsOff;
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
-      decoration: BoxDecoration(color: C.red, borderRadius: BorderRadius.circular(26)),
+      decoration: BoxDecoration(color: C.red, borderRadius: BorderRadius.circular(16)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(gps ? 'الـGPS مطفي!' : 'بيانات الموبايل مطفية!',
             textAlign: TextAlign.center, style: ts(26, weight: FontWeight.w800, color: C.white)),
@@ -778,7 +735,7 @@ class _TripView extends StatelessWidget {
             const SizedBox(height: 12),
           ],
           Panel(
-            radius: 22,
+            radius: 16,
             child: Column(children: [
               Text(next == null ? 'وصلت' : 'المحطة الجاية', style: ts(14, weight: FontWeight.w800, color: C.muted)),
               AnimatedSwitcher(
@@ -1051,65 +1008,148 @@ class _HoldToEndState extends State<_HoldToEnd> with SingleTickerProviderStateMi
 
 // ---------- الإعدادات ----------
 
-class DriverSettingsScreen extends StatelessWidget {
+class DriverSettingsScreen extends StatefulWidget {
   const DriverSettingsScreen({super.key, required this.state, required this.controller});
 
   final AppState state;
   final TripController controller;
 
   @override
+  State<DriverSettingsScreen> createState() => _DriverSettingsScreenState();
+}
+
+class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
+  SoundState? _sound;
+  late final AppLifecycleListener _resume = AppLifecycleListener(onResume: _checkSound);
+
+  AppState get state => widget.state;
+  TripController get controller => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _resume;
+    unawaited(_checkSound());
+  }
+
+  @override
+  void dispose() {
+    _resume.dispose();
+    super.dispose();
+  }
+
+  Future<void> _checkSound() async {
+    final s = await soundState(driver: true);
+    if (mounted) setState(() => _sound = s);
+  }
+
+  void _push(Widget Function(BuildContext) builder) => Navigator.of(context).push(MaterialPageRoute<void>(builder: builder));
+
+  Future<void> _interval() => showAppSheet<void>(
+        context,
+        title: 'كل قديش ينبعت موقعك؟',
+        builder: (context) => ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) {
+            const labels = ['أدق', 'وسط', 'أوفر'];
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Segmented<int>(
+                options: [for (final (i, s) in kSendIntervals.indexed) (s, '$s ث', labels[i])],
+                value: controller.interval,
+                onChanged: (v) => controller.interval = v,
+              ),
+              const SizedBox(height: 8),
+              Text('كل ما طوّلت المدة، صرفت حزمة أقل', textAlign: TextAlign.center, style: ts(13, color: C.muted)),
+              const SizedBox(height: 16),
+              Btn('تمام', kind: Kind.soft, height: 48, onTap: () => Navigator.pop(context)),
+            ]);
+          },
+        ),
+      );
+
+  Future<void> _sounds() async {
+    await showAppSheet<void>(context, title: 'صوت التنبيهات', builder: (context) => const SoundCheck(driver: true));
+    await _checkSound();
+  }
+
+  @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Listenable.merge([controller, state]),
         builder: (context, _) {
           final home = controller.home;
-          const labels = ['أدق', 'وسط', 'أوفر'];
-          Widget heading(String s) => Padding(
-                padding: const EdgeInsets.fromLTRB(8, 14, 8, 6),
-                child: Text(s, style: ts(14, weight: FontWeight.w800, color: C.muted)),
-              );
+          final (sms, smsColor) = _smsStatus(controller);
+          final shift = controller.shift;
+          final soundIssue = soundProblem(_sound, driver: true);
           return AppPage(
             background: C.bg,
             header: AppHeader('الإعدادات', onBack: () => Navigator.of(context).pop()),
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            bottom: Center(
+              child: LinkText('تسجيل الخروج', color: C.red, onTap: () {
+                Navigator.of(context).popUntil((r) => r.isFirst);
+                state.logout();
+              }),
+            ),
             children: [
-              if (home != null) _ProfileCard(home: home),
-              heading('كل قديش ينبعت موقعك؟'),
-              Panel(
-                radius: 22,
-                padding: const EdgeInsets.all(10),
-                child: Column(children: [
-                  Segmented<int>(
-                    options: [for (final (i, s) in kSendIntervals.indexed) (s, '$s ث', labels[i])],
-                    value: controller.interval,
-                    onChanged: (v) => controller.interval = v,
-                  ),
-                  const SizedBox(height: 6),
-                  Text('كل ما طوّلت المدة، صرفت حزمة أقل', textAlign: TextAlign.center, style: ts(14, color: C.muted)),
-                ]),
-              ),
-              heading('رسائل SMS'),
-              Panel(radius: 22, child: _SmsSettings(controller: controller)),
-              heading('منبّه الدوام'),
-              Panel(
-                radius: 22,
-                child: AlarmSettings(
-                  title: 'منبّه الدوام',
-                  subtitle: 'بيرن قبل الدوام، حتى والتطبيق مسكر',
-                  plan: controller.shift,
-                  onSet: controller.setShift,
-                  goLabel: 'دوام الصبح',
-                  goLocked: controller.home?.reportMin == null ? null : 'حضور الصبح (من المسؤول)',
-                  backLabel: 'دوام المسا',
-                  backLocked: controller.home?.reportBackMin == null ? null : 'حضور المسا (من المسؤول)',
-                  lockedNote: 'هالوقت المسؤول بغيّره',
+              if (home != null) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Row(children: [
+                    CircleAvatar(
+                      radius: 24,
+                      backgroundColor: C.must,
+                      child: Text(home.driverName.isEmpty ? '' : home.driverName.characters.first,
+                          style: ts(22, weight: FontWeight.w800, color: C.navy)),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(home.driverName, style: ts(16, weight: FontWeight.w800, color: C.ink)),
+                        Text('${home.lineName}، ${stationsCount(home.stations.length)}', style: ts(13, color: C.muted)),
+                      ]),
+                    ),
+                  ]),
                 ),
-              ),
-              heading('صوت التنبيهات'),
-              const Panel(radius: 22, child: SoundCheck(driver: true)),
+                const SizedBox(height: 16),
+                RowCard([
+                  SettingRow('كود الموظفين',
+                      subtitle: 'ابعته، انسخه، أو غيّره',
+                      value: home.employeeCode,
+                      big: true,
+                      onTap: () => _showCode(context, controller)),
+                ]),
+              ],
+              const SectionLabel('الرحلة'),
+              RowCard([
+                SettingRow('إرسال موقعك', subtitle: 'كل ${controller.interval} ثانية', onTap: _interval),
+                SettingRow('رسائل للموظفين',
+                    subtitle: sms,
+                    subColor: smsColor,
+                    onTap: () {
+                      if (controller.smsOn) unawaited(controller.refreshSms());
+                      _push((context) => _SmsPage(controller: controller));
+                    }),
+              ]),
+              const SectionLabel('المنبّه والأصوات'),
+              RowCard([
+                SettingRow('منبّه الدوام',
+                    subtitle: shift.on ? '${AlarmSettings.leadText(shift.lead)} قبل، ${daysText(shift.days)}' : 'مطفي',
+                    onTap: () => _openShiftAlarm(context, controller)),
+                SettingRow('صوت التنبيهات',
+                    subtitle: soundIssue ?? 'تجربة وإعدادات الصوت',
+                    subColor: soundIssue == null ? C.muted : C.red,
+                    onTap: _sounds),
+              ]),
+              const SectionLabel('التطبيق'),
+              RowCard([
+                SettingRow('أذونات التطبيق', subtitle: 'الموقع والإشعارات والرسائل', onTap: () {
+                  final navigator = Navigator.of(context);
+                  _push((_) => PermissionsScreen(role: Role.driver, onDone: navigator.pop));
+                }),
+              ]),
               if (state.demo) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 16),
                 Panel(
-                  radius: 22,
                   child: SwitchRow(
                     title: 'محاكاة الحركة (تجربة)',
                     subtitle: 'باص وهمي بمشي على المحطات. طفيها عشان تجرّب GPS الموبايل',
@@ -1118,74 +1158,85 @@ class DriverSettingsScreen extends StatelessWidget {
                   ),
                 ),
               ],
-              const SizedBox(height: 16),
-              Btn('أذونات التطبيق', kind: Kind.ghost, icon: Icons.verified_user_outlined, radius: 20, onTap: () {
-                final navigator = Navigator.of(context);
-                navigator.push(MaterialPageRoute<void>(
-                    builder: (_) => PermissionsScreen(role: Role.driver, onDone: navigator.pop)));
-              }),
-              const SizedBox(height: 10),
-              Btn('تسجيل الخروج', kind: Kind.dangerLine, icon: Icons.logout_rounded, radius: 20, onTap: () {
-                Navigator.of(context).popUntil((r) => r.isFirst);
-                state.logout();
-              }),
             ],
           );
         },
       );
 }
 
-class _ProfileCard extends StatelessWidget {
-  const _ProfileCard({required this.home});
+/// سطر رسائل SMS بالإعدادات، وبالأصفر إذا ما رح توصل لحدا.
+(String, Color) _smsStatus(TripController c) {
+  if (!c.smsOn) return ('مطفية', C.muted);
+  if (_smsWarning(c) case final warning?) return (warning, C.red);
+  if (c.smsSubs.isEmpty) return ('شغّالة، ولسا ما في أرقام', C.amber);
+  return switch (c.smsMode) {
+    SmsMode.all => ('للكل: ${employeesCount(c.smsTargets.length)}', C.muted),
+    SmsMode.picked => c.smsTargets.isEmpty
+        ? ('لناس بتختارهم: ما حدا محدد', C.amber)
+        : ('لناس بتختارهم: ${employeesCount(c.smsTargets.length)}', C.muted),
+    SmsMode.stations => ('محطة محطة', C.muted),
+  };
+}
 
-  final DriverHome home;
+class _SmsPage extends StatelessWidget {
+  const _SmsPage({required this.controller});
+
+  final TripController controller;
 
   @override
-  Widget build(BuildContext context) {
-    const soft = Color(0xFFC9C8EE);
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: C.navy, borderRadius: BorderRadius.circular(26)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          CircleAvatar(
-            radius: 23,
-            backgroundColor: C.must,
-            child: Text(home.driverName.isEmpty ? '' : home.driverName.characters.first,
-                style: ts(20, weight: FontWeight.w800, color: C.navy)),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(home.driverName, style: ts(18, weight: FontWeight.w800, color: C.white)),
-              Text('${home.lineName}، ${stationsCount(home.stations.length)}', style: ts(14, color: soft)),
-            ]),
-          ),
-        ]),
-        Container(height: 1, color: C.white.withValues(alpha: .18), margin: const EdgeInsets.symmetric(vertical: 12)),
-        Text('كود الموظفين، للي بيركبوا معك بس', textAlign: TextAlign.center, style: ts(14, color: soft)),
-        Text(home.employeeCode,
-            textAlign: TextAlign.center,
-            textDirection: TextDirection.ltr,
-            style: ts(34, weight: FontWeight.w800, color: C.must).copyWith(letterSpacing: 6)),
-        const SizedBox(height: 10),
-        Row(children: [
-          Expanded(child: Btn('ابعته', kind: Kind.brand, icon: Icons.share_rounded, height: 44, size: 15, radius: 22, onTap: () => _shareCode(home.employeeCode))),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Press(
-              radius: 22,
-              color: C.white.withValues(alpha: .14),
-              onTap: () {
-                unawaited(Clipboard.setData(ClipboardData(text: home.employeeCode)));
-                toast(context, 'نسخنا الكود');
-              },
-              child: SizedBox(height: 48, child: Center(child: Text('انسخ', style: ts(15, weight: FontWeight.w800, color: C.white)))),
-            ),
-          ),
-        ]),
-      ]),
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) => AppPage(
+          background: C.bg,
+          header: AppHeader('رسائل للموظفين', onBack: () => Navigator.of(context).pop()),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          children: [Panel(child: _SmsSettings(controller: controller))],
+        ),
+      );
+}
+
+/// كود الموظفين: كبير، وابعته وانسخه وغيّره.
+Future<void> _showCode(BuildContext context, TripController controller) => showAppSheet<void>(
+      context,
+      title: 'كود الموظفين',
+      builder: (sheet) => ListenableBuilder(
+        listenable: controller,
+        builder: (sheet, _) {
+          final code = controller.home?.employeeCode ?? '';
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('للي بيركبوا معك بس', textAlign: TextAlign.center, style: ts(13, color: C.muted)),
+            const SizedBox(height: 16),
+            CodeTiles(code),
+            const SizedBox(height: 16),
+            Btn('ابعته', icon: Icons.share_rounded, onTap: () => _shareCode(code)),
+            const SizedBox(height: 8),
+            Btn('انسخه', kind: Kind.outline, icon: Icons.copy_rounded, onTap: () {
+              unawaited(Clipboard.setData(ClipboardData(text: code)));
+              Navigator.pop(sheet);
+              toast(context, 'نسخنا الكود');
+            }),
+            // البديل ما بغيّر كود خط غيره.
+            if (controller.subFor == null)
+              Center(child: LinkText('غيّره', color: C.red, onTap: () => _changeCode(sheet, controller))),
+          ]);
+        },
+      ),
     );
+
+Future<void> _changeCode(BuildContext context, TripController controller) async {
+  if (!await askDialog(context,
+      title: 'كود موظفين جديد؟',
+      body: 'كل اللي داخلين بالكود القديم بيطلعوا، ولازم تبعتلهم الكود الجديد. استعملها إذا حدا ترك.',
+      ok: 'غيّر الكود')) {
+    return;
+  }
+  try {
+    await controller.newEmployeeCode();
+    if (context.mounted) toast(context, 'هاد الكود الجديد، ابعته للموظفين');
+  } on NetworkException {
+    if (context.mounted) toast(context, 'بدها نت. جرّب كمان شوي');
+  } on BackendException catch (e) {
+    if (context.mounted) toast(context, e.message);
   }
 }
 

@@ -326,6 +326,23 @@ class TripController extends ChangeNotifier {
   String? get subBy => _today?.subBy;
   String? get offReason => _today?.off;
 
+  /// «اليوم عطلة» من السواق: بيوصل الموظفين إشعار. بيرمي إذا ما في نت.
+  Future<void> setHoliday(bool on) async {
+    await backend.driverSetHoliday(token, on);
+    try {
+      await backend.lineNotify();
+    } on NetworkException {
+      // السيرفر بيبعتها لحاله خلال 5 دقايق.
+    }
+    await refreshHome();
+  }
+
+  Future<String> newEmployeeCode() async {
+    final code = await backend.driverNewEmployeeCode(token);
+    await refreshHome();
+    return code;
+  }
+
   /// محطات الرحلة الجاية بترتيبها ومواعيدها.
   List<Station> get route => routeFor(home?.stations ?? const [], nextDir);
 

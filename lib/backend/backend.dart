@@ -28,6 +28,8 @@ String backendMessage(String code) => switch (code) {
       'sms_full' => 'وصلت لـ60 رقم لهالسواق، وما بنقدر نضيف كمان',
       'sms_dup' => 'هالرقم مضاف من قبل لهالسواق',
       'sub_busy' => 'هالسواق مسجّل اليوم بدل سواق تاني',
+      'line_shared' => 'على خطك أكتر من سواق، فالعطلة بيحطها المسؤول',
+      'sub_no_code' => 'إنت اليوم سايق بدال حدا، فالكود ما بتغيّر من عندك',
       'sms_admin' => 'أرقام الرسائل صار المسؤول يضيفها. احكي معه',
       _ => 'صار في غلط. جرّب كمان مرة',
     };
@@ -90,6 +92,12 @@ abstract class Backend {
 
   /// موبايل المسؤول لإشعار «ما بدأ».
   Future<void> adminPushSet(String token, String pushToken);
+
+  /// السواق حط اليوم عطلة على خطه، أو لغاها.
+  Future<void> driverSetHoliday(String token, bool on);
+
+  /// السواق غيّر كود موظفينه.
+  Future<String> driverNewEmployeeCode(String token);
 
   /// ابعت هلأ تنبيهات العطلة (السيرفر بيفحص كل 5 دقايق كمان).
   Future<void> lineNotify();

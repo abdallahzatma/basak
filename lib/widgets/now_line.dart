@@ -8,7 +8,7 @@ import '../theme.dart';
 
 /// «السبت 26 كانون الأول، 8:05 م»، وبتتحدث لحالها.
 class NowLine extends StatefulWidget {
-  const NowLine({super.key, this.size = 14, this.color = C.muted, this.period = true, this.weight = FontWeight.w700, this.align = TextAlign.center});
+  const NowLine({super.key, this.size = 13, this.color = C.muted, this.period = true, this.weight = FontWeight.w700, this.align = TextAlign.center});
 
   final double size;
   final Color color;

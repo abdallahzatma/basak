@@ -85,18 +85,25 @@ class ProgressStrip extends StatelessWidget {
           duration: anim(context, 900),
           curve: Curves.easeInOutCubic,
           builder: (context, f, _) => SizedBox(
-            height: 32,
+            height: 24,
             child: LayoutBuilder(builder: (context, box) {
-              final w = box.maxWidth - 32;
+              final w = box.maxWidth - 16;
               Widget at(double start, double top, double width, double height, Decoration d) => PositionedDirectional(
                   start: start, top: top, width: width, height: height, child: DecoratedBox(decoration: d));
+              Decoration bar(Color c) => BoxDecoration(color: c, borderRadius: BorderRadius.circular(4));
               return Stack(children: [
-                at(16, 12, w, 8, BoxDecoration(color: track, borderRadius: BorderRadius.circular(4))),
-                at(16, 12, w * f, 8, BoxDecoration(color: fill, borderRadius: BorderRadius.circular(4))),
-                at(8, 8, 16, 16, BoxDecoration(color: fill, shape: BoxShape.circle)),
-                at(box.maxWidth - 26, 6, 20, 20,
-                    BoxDecoration(color: C.white, shape: BoxShape.circle, border: Border.all(color: fill, width: 4))),
-                PositionedDirectional(start: w * f, top: 0, child: BusGlyph(stale: stale)),
+                at(8, 9, w, 6, bar(track)),
+                at(8, 9, w * f, 6, bar(fill)),
+                at(box.maxWidth - 16, 4, 16, 16, const BoxDecoration(color: C.red, shape: BoxShape.circle)),
+                at(
+                    w * f - 2,
+                    2,
+                    20,
+                    20,
+                    BoxDecoration(
+                        color: stale ? C.white : C.must,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: stale ? const Color(0xFFB98A1E) : C.white, width: 3))),
               ]);
             }),
           ),

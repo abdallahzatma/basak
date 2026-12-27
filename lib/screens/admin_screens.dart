@@ -15,11 +15,13 @@ import '../core/arabic.dart';
 import '../core/phone.dart';
 import '../core/smart.dart';
 import '../core/direction.dart';
+import '../core/shift.dart';
 import '../core/sms_text.dart';
 import 'sms_numbers.dart';
 import '../driver/location_source.dart';
 import '../models.dart';
 import '../theme.dart';
+import '../widgets/alarm_settings.dart';
 import '../widgets/kit.dart';
 import '../widgets/map_tiles.dart';
 import '../widgets/now_line.dart';
@@ -304,20 +306,17 @@ class _AdminShellState extends State<AdminShell> {
 
   Widget _holidayBar(AdminOverview data) {
     final off = [for (final l in data.lines) if (l.holiday) l];
-    if (off.isEmpty) {
-      return Btn('اليوم عطلة', icon: Icons.event_busy_rounded, kind: Kind.ghost, height: 46, size: 15, onTap: () => _setHoliday(data));
-    }
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(color: C.greenSoft, borderRadius: BorderRadius.circular(14)),
-      child: Row(children: [
-        Expanded(
-          child: Text(data.lines.length == 1 ? 'اليوم عطلة' : 'اليوم عطلة: ${off.map((l) => l.name).join('، ')}',
-              style: ts(15, weight: FontWeight.w800, color: C.green)),
-        ),
-        LinkText('غيّر', onTap: () => _setHoliday(data)),
-      ]),
-    );
+    return RowCard([
+      SettingRow('اليوم عطلة',
+          icon: Icons.event_busy_rounded,
+          subtitle: off.isEmpty
+              ? 'بيوصل الموظفين إنو ما في باص'
+              : data.lines.length == 1
+                  ? 'اليوم عطلة، اكبس لتلغيها'
+                  : 'عطلة على: ${off.map((l) => l.name).join('، ')}',
+          subColor: off.isEmpty ? C.muted : C.green,
+          onTap: () => _setHoliday(data)),
+    ]);
   }
 
   Future<void> _setHoliday(AdminOverview data) async {
@@ -413,90 +412,102 @@ class _AdminShellState extends State<AdminShell> {
     if (mounted) await _load();
   }
 
-  Widget _driverCard(AdminOverview data, AdminDriver d) {
+  (String, Color, Color) _status(AdminOverview data, AdminDriver d) {
     final line = data.lines.where((l) => l.id == d.lineId).firstOrNull;
-    final duty = [
-      if (line?.reportMin != null) 'الصبح ${clockMinutes(line!.reportMin!).split(' ').first}',
-      if (line?.reportBackMin != null) 'المسا ${clockMinutes(line!.reportBackMin!).split(' ').first}',
-    ].join('، ');
-    final (status, fg, bg) = d.onRoad
+    return d.onRoad
         ? ('بالطريق', C.green, C.greenSoft)
         : _today(d.lastStart)
             ? ('خلص', C.navy, C.bg)
             : line != null && line.offOn(DateTime.now())
                 ? ('عطلة', C.green, C.greenSoft)
                 : ('ما بدأ', C.muted, C.bg);
-    Widget action(IconData icon, String tooltip, VoidCallback onTap) => IconButton(
-          tooltip: tooltip,
-          visualDensity: VisualDensity.compact,
-          icon: Icon(icon, color: C.muted, size: 20),
-          onPressed: onTap,
-        );
-    return Panel(
-      padding: const EdgeInsets.fromLTRB(14, 12, 8, 8),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+  }
+
+  Widget _driverCard(AdminOverview data, AdminDriver d) {
+    final (status, fg, bg) = _status(data, d);
+    return Press(
+      color: C.white,
+      side: const BorderSide(color: C.line),
+      onTap: () => _driverSheet(data, d),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(children: [
           Container(
-            width: 44,
-            height: 44,
+            width: 48,
+            height: 48,
             alignment: Alignment.center,
-            decoration: BoxDecoration(color: d.onRoad ? C.greenSoft : C.bg, borderRadius: BorderRadius.circular(14)),
+            decoration: BoxDecoration(color: d.onRoad ? C.greenSoft : C.bg, borderRadius: BorderRadius.circular(16)),
             child: ExcludeSemantics(child: BusGlyph(color: d.onRoad ? C.must : const Color(0xFFD5D7DF))),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(d.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(17, weight: FontWeight.w800, color: C.ink)),
+              Text(d.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(16, weight: FontWeight.w800, color: C.ink)),
               Text(d.lineName, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(13, color: C.muted)),
-              const SizedBox(height: 4),
-              Pill(status, background: bg, foreground: fg, size: 12, height: 26),
+              Text(d.presentAt == null ? 'لسا ما سجّل حضور' : 'حضر ${clock(d.presentAt!, period: false)}',
+                  style: ts(13, color: d.presentAt == null ? C.amber : C.green)),
+              if (d.subName != null)
+                Text('سواق اليوم: ${d.subName}',
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(13, weight: FontWeight.w800, color: C.amber)),
             ]),
           ),
           const SizedBox(width: 8),
-          Padding(
-            padding: const EdgeInsets.only(left: 6),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              Text('كود الموظفين', style: ts(11, color: C.muted)),
-              Text(d.employeeCode, textDirection: TextDirection.ltr, style: ts(16, weight: FontWeight.w800, color: C.ink)),
-              Text(d.phone, textDirection: TextDirection.ltr, style: ts(12, color: C.muted)),
-            ]),
-          ),
+          Pill(status, background: bg, foreground: fg, size: 13),
+          const Icon(Icons.chevron_left_rounded, size: 22, color: C.muted),
         ]),
-        const SizedBox(height: 6),
-        Row(children: [
-          Expanded(
-            child: Wrap(spacing: 8, runSpacing: 6, children: [
-              Pill(d.subName == null ? 'سواق اليوم: هو' : 'سواق اليوم: ${d.subName}',
-                  icon: Icons.swap_horiz_rounded,
-                  background: d.subName == null ? C.bg : C.mustSoft,
-                  size: 12,
-                  height: 32,
-                  onTap: () => _pickSub(data, d)),
-              Pill(d.riders == 0 ? 'كود جديد' : 'كود جديد (${d.riders} داخلين)',
-                  icon: Icons.autorenew_rounded, background: C.bg, size: 12, height: 32, onTap: () => _newEmployeeCode(d)),
-            ]),
-          ),
-          action(Icons.key_rounded, 'رمز دخول جديد لـ ${d.name}', () => _resetCode(d)),
-          action(Icons.delete_outline_rounded, 'احذف ${d.name}', () async {
-            if (await askDialog(context,
-                title: 'تحذف ${d.name}؟', body: 'ورح ينمسح سجل رحلاته من التقارير.', ok: 'احذف')) {
-              await _change(() => state.backend.adminDeleteDriver(_token, d.id));
-            }
-          }),
-        ]),
-        const Divider(height: 1, color: C.line),
-        Padding(
-          padding: const EdgeInsets.only(top: 8, left: 6, bottom: 4),
-          child: Row(children: [
-            Expanded(
-              child: Text(duty.isEmpty ? 'دوامه: ما تحدد' : 'دوامه $duty',
-                  style: ts(14, weight: FontWeight.w700, color: C.muted)),
-            ),
-            Text(d.presentAt == null ? 'لسا ما سجّل حضور' : 'حضر ${clock(d.presentAt!, period: false)}',
-                style: ts(14, weight: FontWeight.w800, color: d.presentAt == null ? C.amber : C.green)),
+      ),
+    );
+  }
+
+  Future<void> _driverSheet(AdminOverview data, AdminDriver d) {
+    final line = data.lines.where((l) => l.id == d.lineId).firstOrNull;
+    final duty = [
+      if (line?.reportMin != null) 'الصبح ${clockMinutes(line!.reportMin!).split(' ').first}',
+      if (line?.reportBackMin != null) 'المسا ${clockMinutes(line!.reportBackMin!).split(' ').first}',
+    ].join('، ');
+    return showAppSheet<void>(
+      context,
+      title: d.name,
+      builder: (sheet) {
+        void then(Future<void> Function() action) {
+          Navigator.pop(sheet);
+          unawaited(action());
+        }
+
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('${d.lineName}، ${duty.isEmpty ? 'دوامه ما تحدد' : 'دوامه $duty'}', style: ts(13, color: C.muted)),
+          Text(d.phone, textDirection: TextDirection.ltr, textAlign: TextAlign.right, style: ts(13, color: C.muted)),
+          const SizedBox(height: 16),
+          RowCard([
+            SettingRow('كود الموظفين',
+                subtitle: 'كبسة بتنسخه',
+                value: d.employeeCode,
+                big: true,
+                trailing: const Padding(
+                    padding: EdgeInsets.only(right: 8), child: Icon(Icons.copy_rounded, size: 20, color: C.muted)),
+                onTap: () {
+                  unawaited(Clipboard.setData(ClipboardData(text: d.employeeCode)));
+                  Navigator.pop(sheet);
+                  toast(context, 'نسخنا الكود');
+                }),
+            SettingRow(d.subName == null ? 'سواق اليوم: هو' : 'سواق اليوم: ${d.subName}',
+                subtitle: 'حط بديل ليوم واحد', onTap: () => then(() => _pickSub(data, d))),
+            SettingRow('كود جديد للموظفين',
+                subtitle: d.riders == 0 ? 'إذا حدا ترك' : 'إذا حدا ترك. داخلين هلأ: ${d.riders}',
+                onTap: () => then(() => _newEmployeeCode(d))),
+            SettingRow('رمز دخول جديد للسواق', subtitle: 'إذا نسيه أو غيّر موبايله', onTap: () => then(() => _resetCode(d))),
           ]),
-        ),
-      ]),
+          const SizedBox(height: 16),
+          Center(
+            child: LinkText('احذف ${d.name}', color: C.red, onTap: () => then(() async {
+                  if (await askDialog(context,
+                      title: 'تحذف ${d.name}؟', body: 'ورح ينمسح سجل رحلاته من التقارير.', ok: 'احذف')) {
+                    await _change(() => state.backend.adminDeleteDriver(_token, d.id));
+                  }
+                })),
+          ),
+        ]);
+      },
     );
   }
 
@@ -552,32 +563,13 @@ class _AdminShellState extends State<AdminShell> {
     });
   }
 
-  static const _weekDays = [(6, 'السبت'), (7, 'الأحد'), (1, 'الإثنين'), (2, 'التلاتا'), (3, 'الأربعا'), (4, 'الخميس'), (5, 'الجمعة')];
-
-  static String _daysText(List<int> days) {
-    if (days.length == 7) return 'كل الأيام';
-    if (days.toSet().containsAll(kDefaultWorkDays) && days.length == 6) return 'السبت للخميس';
-    return [for (final (d, name) in _weekDays) if (days.contains(d)) name].join('، ');
-  }
-
   Future<void> _editWorkDays(AdminLine line) async {
     final days = {...line.workDays};
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, set) => AppDialog(title: 'أيام دوام ${line.name}', children: [
-          Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
-            for (final (d, name) in _weekDays)
-              Press(
-                radius: 20,
-                color: days.contains(d) ? C.navy : C.bg,
-                onTap: () => set(() => days.contains(d) ? days.remove(d) : days.add(d)),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  child: Text(name, style: ts(14, weight: FontWeight.w800, color: days.contains(d) ? C.white : C.ink)),
-                ),
-              ),
-          ]),
+          DayChips(days: days, onToggle: (d) => set(() => days.contains(d) ? days.remove(d) : days.add(d))),
           const SizedBox(height: 10),
           Text('بالأيام التانية الموظف بيشوف «ما في دوام»، وما بيوصلك «ما بدأ».',
               textAlign: TextAlign.center, style: ts(13, color: C.muted)),
@@ -596,7 +588,6 @@ class _AdminShellState extends State<AdminShell> {
     Widget chip(String label, bool on, VoidCallback onTap) => Padding(
           padding: const EdgeInsetsDirectional.only(end: 8),
           child: Press(
-            radius: 20,
             color: on ? C.ink : C.white,
             side: BorderSide(color: on ? C.ink : C.line),
             onTap: onTap,
@@ -616,43 +607,20 @@ class _AdminShellState extends State<AdminShell> {
           chip('+ خط جديد', false, _addLine),
         ]),
       ),
-      if (line != null)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 16, 0),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Pill('أيام الدوام: ${_daysText(line.workDays)}',
-                icon: Icons.calendar_today_rounded, background: C.white, size: 14, onTap: () => _editWorkDays(line)),
-            const SizedBox(height: 6),
-            Text('وقت حضور السواق', style: ts(14, weight: FontWeight.w800, color: C.ink)),
-            const SizedBox(height: 4),
-            Row(children: [
-              for (final (dir, label, at) in [
-                (TripDir.go, 'الصبح', line.reportMin),
-                (TripDir.back, 'المسا', line.reportBackMin),
-              ]) ...[
-                if (dir == TripDir.back) const SizedBox(width: 8),
-                Expanded(
-                  child: Pill(at == null ? '$label: حدّده' : '$label ${clockMinutes(at)}',
-                      background: C.white, size: 14, onTap: () => _setReport(line, dir)),
-                ),
-              ],
-            ]),
-          ]),
-        ),
-      if (stations.isNotEmpty)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
-          child: Text('من الانطلاق لمقر العمل. اسحب عشان ترتّب', style: ts(14, color: C.muted)),
-        ),
       Expanded(
-        child: stations.isEmpty
-            ? ListView(children: const [
-                EmptyState(Icons.place_outlined, 'لسا ما في محطات', 'ضيف أول محطة، وبعدها رتّبهم من الانطلاق لمقر العمل'),
+        child: line == null || stations.isEmpty
+            ? ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 8), children: [
+                if (line != null) _lineSettings(line),
+                const EmptyState(Icons.place_outlined, 'لسا ما في محطات', 'ضيف أول محطة، وبعدها رتّبهم من الانطلاق لمقر العمل'),
               ])
             : ReorderableListView.builder(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                 buildDefaultDragHandles: false,
                 itemCount: stations.length,
+                header: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  _lineSettings(line),
+                  const SectionLabel('من الانطلاق لمقر العمل. اسحب عشان ترتّب'),
+                ]),
                 onReorderItem: (from, to) => _reorder(stations, from, to),
                 itemBuilder: (context, i) => _stationRow(i, stations, key: ValueKey(stations[i].id)),
               ),
@@ -663,6 +631,15 @@ class _AdminShellState extends State<AdminShell> {
       ),
     ]);
   }
+
+  Widget _lineSettings(AdminLine line) => RowCard([
+        SettingRow('أيام الدوام', subtitle: daysText(line.workDays), onTap: () => _editWorkDays(line)),
+        for (final (dir, label, at) in [
+          (TripDir.go, 'حضور السواق الصبح', line.reportMin),
+          (TripDir.back, 'حضور السواق المسا', line.reportBackMin),
+        ])
+          SettingRow(label, value: at == null ? 'حدّده' : clockMinutes(at), onTap: () => _setReport(line, dir)),
+      ]);
 
   Widget _stationRow(int i, List<Station> stations, {required Key key}) {
     final s = stations[i];
@@ -676,9 +653,12 @@ class _AdminShellState extends State<AdminShell> {
     return Padding(
       key: key,
       padding: const EdgeInsets.only(bottom: 8),
-      child: Panel(
-        radius: 16,
-        padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 4, 4).resolve(TextDirection.rtl),
+      child: Press(
+        color: C.white,
+        side: const BorderSide(color: C.line),
+        onTap: () => _addStation(_line!, s),
+        child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 4, 8),
         child: Row(children: [
           Container(
             width: 18,
@@ -711,6 +691,7 @@ class _AdminShellState extends State<AdminShell> {
             ),
           ),
         ]),
+        ),
       ),
     );
   }
@@ -735,7 +716,7 @@ class _Nav extends StatelessWidget {
         child: Container(
           margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
           padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(color: C.navy, borderRadius: BorderRadius.circular(28)),
+          decoration: BoxDecoration(color: C.navy, borderRadius: BorderRadius.circular(16)),
           child: Row(children: [
             for (final (i, (label, icon)) in _items.indexed)
               Expanded(
@@ -750,7 +731,7 @@ class _Nav extends StatelessWidget {
                       curve: Curves.easeOut,
                       height: 58,
                       decoration: BoxDecoration(
-                          color: C.white.withValues(alpha: i == tab ? 1 : 0), borderRadius: BorderRadius.circular(22)),
+                          color: C.white.withValues(alpha: i == tab ? 1 : 0), borderRadius: BorderRadius.circular(12)),
                       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                         Icon(icon, size: 24, color: i == tab ? C.navy : const Color(0xFFC9C8EE)),
                         Text(label,
@@ -870,7 +851,7 @@ class DriverCodesScreen extends StatelessWidget {
 
   Widget _card(List<Widget> children) => Container(
         padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(color: C.bg, borderRadius: BorderRadius.circular(20)),
+        decoration: BoxDecoration(color: C.bg, borderRadius: BorderRadius.circular(16)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
       );
 

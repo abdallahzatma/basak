@@ -155,6 +155,19 @@ class SupabaseBackend implements Backend {
   }
 
   @override
+  Future<void> driverSetHoliday(String token, bool on) async {
+    final res = await _rpc('driver_set_holiday', {'p_token': token, 'p_on': on});
+    if (res is Map && res['error'] != null) throw BackendException(backendMessage('${res['error']}'));
+  }
+
+  @override
+  Future<String> driverNewEmployeeCode(String token) async {
+    final res = await _rpc('driver_new_employee_code', {'p_token': token});
+    if (res is Map && res['error'] != null) throw BackendException(backendMessage('${res['error']}'));
+    return (res as Map)['employee_code'] as String;
+  }
+
+  @override
   Future<void> adminSetSub(String token, String driverId, String? subId) async {
     final res = await _rpc('admin_set_sub', {'p_token': token, 'p_driver_id': driverId, 'p_sub_id': subId});
     if (res is Map && res['error'] != null) throw BackendException(backendMessage('${res['error']}'));

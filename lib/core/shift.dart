@@ -55,3 +55,12 @@ class ShiftPlan {
         lead: j['lead'] as int? ?? 30,
       );
 }
+
+/// أيام الأسبوع بالترتيب المحلي (السبت أول).
+const kWeekDays = [(6, 'السبت'), (7, 'الأحد'), (1, 'الإثنين'), (2, 'التلاتا'), (3, 'الأربعا'), (4, 'الخميس'), (5, 'الجمعة')];
+
+String daysText(List<int> days) {
+  if (days.length == 7) return 'كل الأيام';
+  if (days.length == 6 && days.toSet().containsAll(const [6, 7, 1, 2, 3, 4])) return 'من السبت للخميس';
+  return [for (final (d, name) in kWeekDays) if (days.contains(d)) name].join('، ');
+}

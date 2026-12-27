@@ -674,6 +674,10 @@ void main() {
       await c.setSmsMode(SmsMode.picked);
       await c.setSmsPicked('0599000002', true);
       expect(c.startSmsCount, 1);
+      // ولا حدا محدد: ما في ولا رسالة، وسطر الإعدادات بينبّه.
+      await c.setSmsPicked('0599000002', false);
+      expect(c.smsTargets, isEmpty);
+      await c.setSmsPicked('0599000002', true);
       await c.start();
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(guard.sent.map((m) => m.$1), ['0599000002']);
@@ -1017,6 +1021,31 @@ void main() {
       final fresh = await backend.riderJoin(code);
       expect(fresh.token, isNot(old.token));
       await backend.riderSnapshot(fresh.token, null);
+    });
+
+    test('the driver closes the day, changes the code, and riders see who drives', () async {
+      var clock = DateTime(2026, 12, 28, 6, 50);
+      final (backend, prefs, _) = await setup(clock);
+      final link = await backend.riderJoin('482715');
+      expect((await backend.riderSnapshot(link.token, null)).driver, 'السواق 1');
+      await backend.adminSetSub('admin', 'd1', 'd2');
+      expect((await backend.riderSnapshot(link.token, null)).driver, 'السواق 2');
+      // البديل ما بغيّر كود خط غيره.
+      await expectLater(backend.driverNewEmployeeCode('driver:d2'), throwsA(isA<BackendException>()));
+      await backend.adminSetSub('admin', 'd1', null);
+
+      final c = await driver0(prefs, backend, () => clock);
+      await c.refreshHome();
+      await c.setHoliday(true);
+      expect(c.offReason, 'holiday');
+      expect((await backend.riderSnapshot(link.token, null)).off, 'holiday');
+      await c.setHoliday(false);
+      expect(c.offReason, isNull);
+      final code = await c.newEmployeeCode();
+      expect(c.home!.employeeCode, code);
+      expect(code, isNot('482715'));
+      await expectLater(backend.riderSnapshot(link.token, null), throwsA(isA<AuthException>()));
+      c.dispose();
     });
   });
 }

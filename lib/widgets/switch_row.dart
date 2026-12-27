@@ -30,7 +30,7 @@ class SwitchRow extends StatelessWidget {
               ],
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(title, style: ts(16, weight: FontWeight.w800, color: C.ink)),
+                  Text(title, style: ts(16, weight: FontWeight.w700, color: C.ink)),
                   Text(subtitle, style: ts(13, color: C.muted)),
                 ]),
               ),

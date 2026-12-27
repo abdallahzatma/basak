@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -7,7 +9,7 @@ import '../core/arabic.dart';
 import '../core/eta.dart';
 import '../core/smart.dart';
 import '../core/direction.dart';
-import '../core/report.dart';
+import '../core/shift.dart';
 import '../driver/device_guard.dart';
 import '../core/sms_text.dart';
 import '../dial.dart';
@@ -16,7 +18,6 @@ import '../push.dart';
 import '../rider_controller.dart';
 import '../theme.dart';
 import '../widgets/kit.dart';
-import '../widgets/now_line.dart';
 import '../widgets/road.dart';
 import '../widgets/sound_check.dart';
 import 'alerts_sheet.dart';
@@ -132,21 +133,88 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
   Widget _body(BuildContext context) {
     final v = _view();
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: v.onHero == C.white ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      value: SystemUiOverlayStyle.dark,
       child: Column(children: [
+        SafeArea(bottom: false, child: _header(v)),
         Expanded(
           child: RefreshIndicator(
             onRefresh: _c.refresh,
-            child: ListView(padding: EdgeInsets.zero, physics: const AlwaysScrollableScrollPhysics(), children: [
-              _hero(v),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _below(v)),
-              ),
-            ]),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: [_hero(v), const SizedBox(height: 16), ..._below(v)],
+            ),
           ),
         ),
         _actions(v),
+      ]),
+    );
+  }
+
+  Widget _header(_View v) {
+    final mine = v.mine;
+    final line = _c.snapshot?.lineName ?? widget.link.lineName;
+    final driver = _c.snapshot?.driver;
+    final sub = [
+      _c.dir == TripDir.back ? '$line، رجعة' : line,
+      if (driver != null) 'سواق اليوم: $driver',
+    ].join('، ');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      child: Row(children: [
+        const LogoBox(size: 40),
+        const SizedBox(width: 8),
+        Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: widget.preview && mine == null
+                ? _back
+                : _c.stations.isEmpty
+                    ? () => widget.state.forgetRider()
+                    : _changeStop,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Flexible(
+                  child: Text(
+                      mine != null
+                          ? 'محطتي: ${mine.name}'
+                          : widget.preview
+                              ? 'رجوع لشاشة السواق'
+                              : _c.stations.isEmpty
+                                  ? 'غيّر كود السواق'
+                                  : 'اختار محطتك',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ts(16, weight: FontWeight.w800, color: C.ink)),
+                ),
+                if (_c.stations.isNotEmpty) const Icon(Icons.arrow_drop_down_rounded, color: C.ink),
+              ]),
+              Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(13, color: C.muted)),
+            ]),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Semantics(
+          button: true,
+          label: 'حدّث',
+          child: Tooltip(
+            message: 'حدّث',
+            child: Press(
+              color: C.white,
+              side: const BorderSide(color: C.line),
+              onTap: _c.busy ? null : _c.refresh,
+              child: SizedBox(
+                width: 48,
+                height: 48,
+                child: Center(
+                  child: _c.busy
+                      ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: C.navy))
+                      : const Icon(Icons.refresh_rounded, size: 24, color: C.ink),
+                ),
+              ),
+            ),
+          ),
+        ),
       ]),
     );
   }
@@ -174,30 +242,24 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
     final here = bus != null && m >= 0 && bus.lastReached == m && bus.atStation && trip!.left[mine!.id] == null;
     final passed = bus != null && m >= 0 && m <= bus.lastReached && !here;
 
-    var color = C.navy;
-    var onHero = C.white;
+    var color = C.white;
+    var onHero = C.ink;
     if (phase == RiderPhase.broken) {
       color = C.red;
+      onHero = C.white;
     } else if (old) {
       color = C.mustSoft;
-      onHero = C.ink;
     } else if (phase == RiderPhase.waiting) {
       color = _c.unsure ? C.mustSoft : C.white;
-      onHero = C.ink;
     } else if (phase == RiderPhase.notStarted) {
       color = C.mustSoft;
-      onHero = C.ink;
     } else if (phase == RiderPhase.finished || phase == RiderPhase.off) {
       color = C.greenSoft;
-      onHero = C.ink;
     } else if (here) {
       color = C.green;
-    } else if (passed) {
-      color = C.white;
-      onHero = C.ink;
-    } else if (left != null && left <= const Duration(seconds: 90)) {
+      onHero = C.white;
+    } else if (!passed && left != null && left <= const Duration(seconds: 90)) {
       color = C.must;
-      onHero = C.ink;
     }
 
     // قديش قطع من أول الخط لمحطتي (للشريط).
@@ -234,71 +296,19 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
 
   // ---------- الجواب فوق ----------
 
-  Widget _hero(_View v) {
-    final fg = v.onHero;
-    final dark = fg == C.white;
-    final mine = v.mine;
-    return AnimatedContainer(
-      duration: anim(context, 450),
-      curve: Curves.easeInOut,
-      decoration: BoxDecoration(color: v.color, borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28))),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-      child: SafeArea(
-        bottom: false,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            const LogoBox(size: 34),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton(
-                  style: TextButton.styleFrom(foregroundColor: fg, minimumSize: const Size(48, 44), padding: const EdgeInsets.symmetric(horizontal: 6)),
-                  onPressed: widget.preview && mine == null
-                      ? _back
-                      : _c.stations.isEmpty
-                          ? () => widget.state.forgetRider()
-                          : _changeStop,
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Flexible(
-                      child: Text(
-                          mine != null
-                              ? 'محطتي: ${mine.name}'
-                              : widget.preview
-                                  ? 'رجوع لشاشة السواق'
-                                  : _c.stations.isEmpty
-                                      ? 'غيّر كود السواق'
-                                      : 'اختار محطتك',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: ts(16, weight: FontWeight.w800, color: fg)),
-                    ),
-                    if (_c.stations.isNotEmpty) Icon(Icons.arrow_drop_down_rounded, color: fg),
-                  ]),
-                ),
-              ),
-            ),
-            Pill(
-              _c.busy ? 'عم نحدّث' : 'حدّث',
-              icon: Icons.refresh_rounded,
-              background: dark ? C.white.withValues(alpha: .16) : C.ink.withValues(alpha: .09),
-              foreground: fg,
-              size: 15,
-              height: 38,
-              onTap: _c.busy ? () {} : _c.refresh,
-            ),
-          ]),
-          const SizedBox(height: 2),
-          Opacity(opacity: .82, child: NowLine(size: 14, color: fg, period: false, weight: FontWeight.w700)),
-          const SizedBox(height: 6),
-          AnimatedSwitcher(
-            duration: anim(context, 350),
-            child: KeyedSubtree(key: ValueKey('${v.phase}-${v.old}-${v.here}-${v.passed}'), child: _headline(v)),
-          ),
-        ]),
-      ),
-    );
-  }
+  Widget _hero(_View v) => AnimatedContainer(
+        duration: anim(context, 450),
+        curve: Curves.easeInOut,
+        decoration: BoxDecoration(
+            color: v.color,
+            borderRadius: BorderRadius.circular(16),
+            border: v.color == C.white ? Border.all(color: C.line) : null),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+        child: AnimatedSwitcher(
+          duration: anim(context, 350),
+          child: KeyedSubtree(key: ValueKey('${v.phase}-${v.old}-${v.here}-${v.passed}'), child: _headline(v)),
+        ),
+      );
 
   Widget _headline(_View v) {
     final fg = v.onHero;
@@ -306,14 +316,15 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
     // بالرجعة الموظف على الباص أو بالشغل: السؤال متى بينزل بمحطته.
     final back = _c.dir == TripDir.back;
     final arrives = back ? 'بتوصل محطتك بعد' : 'بيوصلك بعد';
-    Widget over(String s) => Text(s, textAlign: TextAlign.center, style: ts(16, weight: FontWeight.w700, color: fg));
-    Widget big(String s, [double size = 44]) => FittedBox(
+    Widget over(String s) =>
+        Text(s, textAlign: TextAlign.center, style: ts(16, weight: FontWeight.w700, color: dark ? fg : C.muted));
+    Widget big(String s, [double size = 22]) => FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(s, style: ts(size, weight: FontWeight.w800, color: fg, height: 1.35)),
         );
     Widget number(Duration left) {
       final mins = (left.inSeconds / 60).ceil();
-      if (mins <= 2) return big(minutesText(left), 52);
+      if (mins <= 2) return big(minutesText(left), 22);
       return FittedBox(
         fit: BoxFit.scaleDown,
         child: AnimatedSwitcher(
@@ -326,9 +337,9 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              Text('$mins', style: ts(96, weight: FontWeight.w800, color: fg, height: 1.05)),
-              const SizedBox(width: 10),
-              Text(mins <= 10 ? 'دقايق' : 'دقيقة', style: ts(30, weight: FontWeight.w800, color: fg)),
+              Text('$mins', style: ts(56, weight: FontWeight.w800, color: fg, height: 1.2)),
+              const SizedBox(width: 8),
+              Text(mins <= 10 ? 'دقايق' : 'دقيقة', style: ts(22, weight: FontWeight.w800, color: fg)),
             ],
           ),
         ),
@@ -338,27 +349,27 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
     Widget strip({required Color fill, Color? track, bool stale = false}) => v.progress == null
         ? const SizedBox(height: 4)
         : Padding(
-            padding: const EdgeInsets.only(top: 6),
+            padding: const EdgeInsets.only(top: 8),
             child: ProgressStrip(v.progress!,
-                track: track ?? (dark ? C.white.withValues(alpha: .28) : C.ink.withValues(alpha: .16)), fill: fill, stale: stale),
+                track: track ?? (dark ? C.white.withValues(alpha: .28) : C.line), fill: fill, stale: stale),
           );
     Widget label(String s) => Padding(
           padding: const EdgeInsets.only(top: 2),
-          child: Text(s, textAlign: TextAlign.center, style: ts(15, weight: FontWeight.w800, color: fg)),
+          child: Text(s, textAlign: TextAlign.center, style: ts(13, weight: FontWeight.w700, color: dark ? fg : C.muted)),
         );
     Widget live(String s, {Color? dot, bool pulse = true}) => Padding(
           padding: const EdgeInsets.only(top: 6),
-          child: LiveLine(s, color: fg, iconColor: dot, pulse: pulse),
+          child: LiveLine(s, color: dark ? fg : C.green, iconColor: dot, pulse: pulse),
         );
 
     final stations = _c.stations;
-    final dot = dark ? const Color(0xFF4ADE9B) : C.green;
+    final dot = dark ? C.white : C.green;
     final children = <Widget>[];
     switch (v.phase) {
       case RiderPhase.loading:
         children.addAll([
           const SizedBox(height: 10),
-          big('عم نجيب مكان الباص', 30),
+          big('عم نجيب مكان الباص'),
           over('على النت الضعيف ممكن تاخد شوي'),
           const SizedBox(height: 22),
           Center(child: Skeleton(width: 140, color: fg.withValues(alpha: .3))),
@@ -370,18 +381,20 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
         children.addAll([
           over(back ? 'باص الرجعة' : 'متى بيوصلك؟'),
           const SizedBox(height: 6),
-          big(_c.unsure ? 'ما قدرنا نتأكد' : 'الباص لسا ما طلع', 36),
+          big(_c.unsure ? 'ما قدرنا نتأكد' : 'الباص لسا ما طلع'),
           const SizedBox(height: 6),
           _c.unsure
               ? const LiveLine('النت ضعيف، يمكن يكون طلع', color: C.amber, icon: Icons.wifi_off_rounded)
               : LiveLine('بنفحص لحالنا', color: C.muted, iconColor: C.green, pulse: true),
+          const SizedBox(height: 8),
+          Text('أول ما يطلع، بيبين هون بعد قديش بيوصلك', textAlign: TextAlign.center, style: ts(13, color: C.muted)),
         ]);
       case RiderPhase.notStarted:
         final start = _c.startMinute;
         children.addAll([
           over(back ? 'باص الرجعة' : 'متى بيوصلك؟'),
           const SizedBox(height: 6),
-          big('الباص ما بدأ لسا', 36),
+          big('الباص ما بدأ لسا'),
           const SizedBox(height: 4),
           Text(
               start == null
@@ -392,7 +405,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
           // مع رقم التواصل في زر تحت.
           if (_c.snapshot?.contactPhone == null) ...[
             const SizedBox(height: 6),
-            Text('اتصل بالمسؤول', textAlign: TextAlign.center, style: ts(18, weight: FontWeight.w800, color: C.red)),
+            Text('اتصل بالمسؤول', textAlign: TextAlign.center, style: ts(16, weight: FontWeight.w800, color: C.red)),
           ],
           const SizedBox(height: 8),
         ]);
@@ -401,7 +414,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
         children.addAll([
           over('باص اليوم'),
           const SizedBox(height: 6),
-          big(holiday ? 'اليوم عطلة' : 'اليوم ما في دوام', 40),
+          big(holiday ? 'اليوم عطلة' : 'اليوم ما في دوام'),
           const SizedBox(height: 10),
           Text('ما في باص اليوم', textAlign: TextAlign.center, style: ts(16, weight: FontWeight.w800, color: C.green)),
           const SizedBox(height: 8),
@@ -410,10 +423,10 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
         final custom = (_c.snapshot!.brokenText ?? kSmsBrokenDefault).replaceFirst('باصك: ', '');
         children.addAll([
           const SizedBox(height: 6),
-          big('ما في مواصلات اليوم', 34),
+          big('ما في مواصلات اليوم'),
           const SizedBox(height: 4),
           Text(_c.snapshot!.brokenText == null || _c.snapshot!.brokenText == kSmsBrokenDefault ? 'عطل بالباص' : custom,
-              textAlign: TextAlign.center, style: ts(20, weight: FontWeight.w800, color: fg)),
+              textAlign: TextAlign.center, style: ts(16, weight: FontWeight.w800, color: fg)),
           const SizedBox(height: 6),
           Text('السواق بلّغ الساعة ${clock(_c.snapshot!.brokenAt!, period: false)}',
               textAlign: TextAlign.center, style: ts(15, weight: FontWeight.w700, color: fg)),
@@ -431,7 +444,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
         children.addAll([
           over('رحلة اليوم'),
           const SizedBox(height: 6),
-          big('خلصت الرحلة', 40),
+          big('خلصت الرحلة'),
           const SizedBox(height: 10),
           Text('يعطيك العافية', textAlign: TextAlign.center, style: ts(16, weight: FontWeight.w800, color: C.green)),
           const SizedBox(height: 8),
@@ -451,9 +464,9 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
           if (v.eta != null && v.left! > const Duration(seconds: 90)) {
             children.addAll([over('تقدير: $arrives حوالي'), number(v.left!)]);
           } else if (v.eta != null) {
-            children.addAll([over('تقدير'), const SizedBox(height: 8), big('على الأغلب قرّب من محطتك', 30)]);
+            children.addAll([over('تقدير'), const SizedBox(height: 8), big('على الأغلب قرّب من محطتك')]);
           } else {
-            children.addAll([over('آخر مكان للباص'), const SizedBox(height: 8), big(where, 34)]);
+            children.addAll([over('آخر مكان للباص'), const SizedBox(height: 8), big(where)]);
           }
           children.addAll([
             const SizedBox(height: 6),
@@ -469,14 +482,15 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
           children.addAll([
             over('الباص بالطريق'),
             const SizedBox(height: 6),
-            big(last < 0 ? 'لسا ما وصل ${stations.firstOrNull?.name ?? ''}' : 'قطع ${stations[last].name}', 34),
+            big(last < 0 ? 'لسا ما وصل ${stations.firstOrNull?.name ?? ''}' : 'قطع ${stations[last].name}'),
             live('مباشر، ${ago(_c.age!)}', dot: dot),
+            label('اختار محطتك لتعرف متى بيوصلك'),
           ]);
         } else if (v.here) {
           children.addAll([
             over('الباص'),
             const SizedBox(height: 8),
-            big('عند محطتك', 46),
+            big('عند محطتك'),
             const SizedBox(height: 14),
             live('مباشر، ${ago(_c.age!)}', dot: fg),
             strip(fill: C.must),
@@ -487,7 +501,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
           final next = last + 1 < stations.length ? stations[last + 1].name : null;
           children.addAll([
             over(back ? 'الباص وصل محطتك' : 'الباص مرّ من محطتك'),
-            if (at != null) big(clock(at, period: false), 60),
+            if (at != null) big(clock(at, period: false), 56),
             live('مباشر، ${ago(_c.age!)}', dot: dot),
             strip(fill: const Color(0xFF8B91A1)),
             label(next == null ? 'وصل آخر الخط' : 'كمّل على $next'),
@@ -496,7 +510,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
           children.addAll([
             over('متى بيوصلك؟'),
             const SizedBox(height: 8),
-            big('مش قادرين نحسب هلأ', 30),
+            big('مش قادرين نحسب هلأ'),
             live('مباشر، ${ago(_c.age!)}', dot: dot),
             strip(fill: C.must),
           ]);
@@ -504,18 +518,16 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
           final left = v.left!;
           final away = m - last;
           if (left <= Duration.zero) {
-            children.addAll([over('الباص'), const SizedBox(height: 8), big('المفروض يوصلك هلأ', 34)]);
+            children.addAll([over('الباص'), const SizedBox(height: 8), big('المفروض يوصلك هلأ')]);
           } else if (left <= const Duration(seconds: 90)) {
-            children.addAll([over(arrives), const SizedBox(height: 8), big('دقيقة أو أقل', 44)]);
+            children.addAll([over(arrives), const SizedBox(height: 8), big('دقيقة أو أقل')]);
           } else {
             children.addAll([over('$arrives حوالي'), number(left)]);
           }
           children.addAll([
             live('مباشر، ${ago(_c.age!)}', dot: dot),
-            strip(fill: dark ? C.must : C.ink),
-            label(away <= 1
-                ? 'محطتك الجاية'
-                : 'باقيله ${stationsCount(away)}، حوالي ${clock(v.eta!.arrival, period: false)}'),
+            strip(fill: dark ? C.must : C.navy),
+            label(away <= 1 ? 'محطتك الجاية' : 'محطتك بعد ${stationsCount(away)}'),
           ]);
         }
     }
@@ -667,21 +679,12 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
     final stations = _c.stations;
     final tip = _tip(v);
     final children = <Widget>[];
-    if (tip != null) children.addAll([tip, const SizedBox(height: 12)]);
-    if (v.phase == RiderPhase.broken || v.phase == RiderPhase.notStarted) {
-      final contact = _c.snapshot?.contactPhone;
-      if (contact != null) {
-        children.addAll([
-          Btn('اتصل بالمسؤول', icon: Icons.call_rounded, onTap: () async {
-            if (!await dialPhone(contact) && mounted) toast(context, contact);
-          }),
-          const SizedBox(height: 12),
-        ]);
-      }
-      if (stations.isNotEmpty) {
-        children.add(Btn('كل المحطات وأوقاتها', kind: Kind.ghost, onTap: _showStations));
-      }
-    } else if (v.phase == RiderPhase.loading && stations.isEmpty) {
+    if (tip != null) children.addAll([tip, const SizedBox(height: 16)]);
+    final loading = v.phase == RiderPhase.loading;
+    final alarm = !widget.preview && stations.isNotEmpty && !loading ? _alarmRow() : null;
+    final all = SettingRow('كل المحطات وأوقاتها', onTap: _showStations);
+    final active = v.phase == RiderPhase.live || v.phase == RiderPhase.stale;
+    if (loading && stations.isEmpty) {
       children.add(Panel(
         child: Column(children: [
           for (var i = 0; i < 5; i++)
@@ -692,34 +695,61 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
         ]),
       ));
     } else if (stations.isNotEmpty) {
-      final line = _c.snapshot?.lineName ?? widget.link.lineName;
-      children.addAll([
-        RoadList.header('محطات $line${_c.dir == TripDir.back ? '، رجعة' : ''}'),
-        const SizedBox(height: 6),
-        Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: _road(v)),
-      ]);
-      if (v.phase == RiderPhase.waiting) {
-        children.addAll([
-          const SizedBox(height: 12),
-          Text('أول ما يطلع، بيبين هون بعد قديش بيوصلك',
-              textAlign: TextAlign.center, style: ts(15, weight: FontWeight.w700, color: C.muted)),
-        ]);
-      } else if (v.phase == RiderPhase.live && _c.myIndex < 0) {
-        children.addAll([
-          const SizedBox(height: 12),
-          Text('اختار محطتك لتعرف متى بيوصلك', textAlign: TextAlign.center, style: ts(16, weight: FontWeight.w800, color: C.ink)),
-        ]);
+      if (active && v.bus != null) {
+        children.add(RowCard([_miniRoad(v), all]));
+        if (alarm != null) children.addAll([const SizedBox(height: 16), RowCard([alarm])]);
+      } else {
+        children.add(RowCard([all, ?alarm]));
       }
-    }
-    if (!widget.preview && _c.stations.isNotEmpty && v.phase != RiderPhase.loading) {
-      final next = _c.busAlarm.next(DateTime.now());
-      children.add(Center(
-        child: LinkText(next == null ? 'شغّل منبّه يذكرك بالباص' : 'المنبّه الجاي: ${dayName(next)}، ${clock(next)}',
-            color: C.navy, onTap: () => showBusAlarmSheet(context, _c)),
-      ));
     }
     if (widget.preview) children.add(Center(child: LinkText('رجوع لشاشة السواق', onTap: _back)));
     return children;
+  }
+
+  Widget _alarmRow() {
+    final now = DateTime.now();
+    final next = _c.busAlarm.next(now);
+    final value = next == null
+        ? 'مطفي'
+        : DateUtils.isSameDay(next, now)
+            ? clock(next)
+            : '${kWeekDays.firstWhere((d) => d.$1 == next.weekday).$2} ${clock(next)}';
+    return SettingRow('منبّه الباص', icon: Icons.schedule_rounded, value: value, onTap: () => showBusAlarmSheet(context, _c));
+  }
+
+  /// المحطات القريبة بس: اللي مرق، ووين الباص، والجاية، ومحطتك.
+  Widget _miniRoad(_View v) {
+    final stations = _c.stations;
+    final road = _road(v);
+    final bus = v.bus!;
+    final last = bus.lastReached;
+    final m = _c.myIndex;
+    // أربع سطور بالكتير: محطتك، ومحطة الباص، والجاية دايماً، والباقي إذا في محل.
+    final n = stations.length;
+    final chosen = <int>{if (m >= 0) m, math.max(0, last), math.min(n - 1, last + 1)};
+    for (final i in [last - 1, last + 2]) {
+      if (chosen.length < 4 && i >= 0 && i < n) chosen.add(i);
+    }
+    final picks = chosen.toList()..sort();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      child: Column(children: [
+        for (final (k, i) in picks.indexed)
+          _MiniStop(
+            name: stations[i].name,
+            suffix: [
+              if (i == last) bus.atStation ? 'الباص هون' : 'الباص قطعها',
+              if (i == m) 'محطتك',
+            ].join('، '),
+            time: road.stops[i].arrive,
+            done: i < last,
+            here: i == last,
+            mine: i == m,
+            first: k == 0,
+            end: k == picks.length - 1,
+          ),
+      ]),
+    );
   }
 
   RoadList _road(_View v) {
@@ -789,13 +819,23 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
 
   // ---------- الأزرار تحت ----------
 
+  Future<void> _call(String phone) async {
+    if (!await dialPhone(phone) && mounted) toast(context, phone);
+  }
+
   Widget _actions(_View v) {
     final stale = v.old || v.phase == RiderPhase.stale || (_c.offline && v.phase != RiderPhase.loading);
+    final contact = _c.snapshot?.contactPhone;
+    final weak = _c.offline || _c.unsure;
     final String label;
     final IconData icon;
     final VoidCallback? tap;
     if (v.phase == RiderPhase.broken) {
-      (label, icon, tap) = ('حدّث', Icons.refresh_rounded, _c.busy ? null : _c.refresh);
+      (label, icon, tap) = contact != null
+          ? ('اتصل بالمسؤول', Icons.call_rounded, () => _call(contact))
+          : ('حدّث', Icons.refresh_rounded, _c.busy ? null : _c.refresh);
+    } else if (v.phase == RiderPhase.notStarted && contact != null) {
+      (label, icon, tap) = ('اتصل بالمسؤول', Icons.call_rounded, () => _call(contact));
     } else if (stale) {
       (label, icon, tap) = (_c.busy ? 'عم نحدّث...' : 'حاول مرة ثانية', Icons.refresh_rounded, _c.busy ? null : _c.refresh);
     } else if (_c.stations.isNotEmpty && _c.myIndex < 0) {
@@ -811,10 +851,12 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
       child: SafeArea(
         top: false,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Btn(label, icon: icon, onTap: tap),
-          const SizedBox(height: 6),
-          Text(_c.offline ? 'النت ضعيف. بتحدّث لحالي أول ما يرجع' : 'بيشتغل حتى لو نتك ضعيف',
-              textAlign: TextAlign.center, style: ts(14, color: C.muted)),
+          Btn(label, icon: icon, height: 56, onTap: tap),
+          if (weak) ...[
+            const SizedBox(height: 8),
+            Text(_c.offline ? 'النت ضعيف. بتحدّث لحالي أول ما يرجع' : 'بيشتغل حتى لو نتك ضعيف',
+                textAlign: TextAlign.center, style: ts(13, color: C.muted)),
+          ],
           // اختار إشعار، بس موبايله رح يكتمه: منحكيله.
           if (!widget.preview && _c.alert != null && _c.pushToken != null) const SoundCheck(driver: false, warnOnly: true),
         ]),
@@ -881,23 +923,22 @@ class _Tip extends StatelessWidget {
     };
     return Press(
       onTap: onTap,
-      radius: 16,
       color: C.white,
-      side: BorderSide(color: color, width: 2),
+      side: tone == _Tone.ok ? const BorderSide(color: C.line) : BorderSide(color: color, width: 2),
       child: Padding(
-        padding: const EdgeInsets.all(11),
+        padding: const EdgeInsets.all(16),
         child: Row(children: [
           Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(color: soft, borderRadius: BorderRadius.circular(12)),
-            child: Icon(icon, size: 22, color: color),
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(color: soft, borderRadius: BorderRadius.circular(16)),
+            child: Icon(icon, size: 24, color: color),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, style: ts(16, weight: FontWeight.w800, color: C.ink)),
-              Text(detail, style: ts(14, color: C.muted)),
+              Text(detail, style: ts(13, color: C.muted)),
             ]),
           ),
           if (tag != null) ...[
@@ -906,6 +947,72 @@ class _Tip extends StatelessWidget {
           ],
         ]),
       ),
+    );
+  }
+}
+
+/// سطر محطة بالقائمة الصغيرة: نقطة على خط، والاسم، والوقت.
+class _MiniStop extends StatelessWidget {
+  const _MiniStop(
+      {required this.name,
+      required this.suffix,
+      required this.time,
+      required this.done,
+      required this.here,
+      required this.mine,
+      required this.first,
+      required this.end});
+
+  final String name;
+  final String suffix;
+  final TimeCell? time;
+  final bool done;
+  final bool here;
+  final bool mine;
+  final bool first;
+  final bool end;
+
+  @override
+  Widget build(BuildContext context) {
+    final dot = mine
+        ? C.red
+        : here
+            ? C.must
+            : done
+                ? C.green
+                : C.white;
+    final t = time;
+    Widget line(bool show) => Expanded(child: Container(width: 2, color: show ? C.line : null));
+    return Container(
+      height: 48 * (MediaQuery.textScalerOf(context).scale(16) / 16).clamp(1.0, 1.5),
+      decoration: mine ? BoxDecoration(color: C.mustSoft, borderRadius: BorderRadius.circular(16)) : null,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Row(children: [
+        SizedBox(
+          width: 16,
+          child: Column(children: [
+            line(!first),
+            Container(
+              width: 16,
+              height: 16,
+              decoration: BoxDecoration(
+                  color: dot, shape: BoxShape.circle, border: dot == C.white ? Border.all(color: C.navy, width: 3) : null),
+            ),
+            line(!end),
+          ]),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(suffix.isEmpty ? name : '$name، $suffix',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: ts(16, weight: mine || here ? FontWeight.w800 : FontWeight.w500, color: done ? C.muted : C.ink)),
+        ),
+        if (t != null) ...[
+          const SizedBox(width: 8),
+          Text(t.estimate ? 'تقريباً ${t.text}' : t.text, style: ts(13, color: C.muted)),
+        ],
+      ]),
     );
   }
 }

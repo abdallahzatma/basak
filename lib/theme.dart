@@ -43,7 +43,7 @@ class _Rise extends PageTransitionsBuilder {
 }
 
 OutlineInputBorder _border(Color color, [double width = 2]) =>
-    OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: color, width: width));
+    OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: color, width: width));
 
 ThemeData appTheme() => ThemeData(
       useMaterial3: true,
@@ -66,17 +66,17 @@ ThemeData appTheme() => ThemeData(
         backgroundColor: const Color(0xFF2A3150),
         contentTextStyle: ts(14, weight: FontWeight.w700, color: C.white),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
       bottomSheetTheme: const BottomSheetThemeData(
         backgroundColor: C.white,
         showDragHandle: true,
         dragHandleColor: C.line,
         dragHandleSize: Size(48, 5),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: C.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
     );
