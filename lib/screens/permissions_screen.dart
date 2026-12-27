@@ -94,6 +94,8 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
     final autostart = widget.role != Role.admin &&
         const ['xiaomi', 'redmi', 'poco', 'oppo', 'realme', 'oneplus', 'huawei', 'honor', 'vivo'].any(_maker.contains);
     final missing = _items.where((i) => i.$5 && !_granted.contains(i.$1)).isNotEmpty;
+    // زر قوي واحد: أول إذن لازم لسا ما انعطى.
+    final next = _items.where((i) => !_granted.contains(i.$1)).map((i) => i.$1).firstOrNull;
     return AppPage(
       header: const AppHeader('قبل ما نبلّش', logo: true, subtitle: 'مرة وحدة، وبعدها كل شي بيمشي لحاله'),
       bottom: Btn(missing ? 'كمّل هلأ، وبرجعلها بعدين' : 'يلا نبلّش',
@@ -103,14 +105,14 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Panel(
-              radius: 18,
+              radius: 16,
               padding: const EdgeInsets.all(12),
               child: Row(children: [
                 Container(
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                      color: _granted.contains(p) ? C.greenSoft : C.mustSoft, borderRadius: BorderRadius.circular(14)),
+                      color: _granted.contains(p) ? C.greenSoft : C.mustSoft, borderRadius: BorderRadius.circular(16)),
                   child: Icon(icon, color: _granted.contains(p) ? C.green : C.amber),
                 ),
                 const SizedBox(width: 10),
@@ -137,20 +139,24 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
                       ScaleTransition(scale: CurvedAnimation(parent: a, curve: Curves.easeOutBack), child: child),
                   child: _granted.contains(p)
                       ? Icon(Icons.check_circle_rounded, key: ValueKey('ok-$p'), color: C.green, size: 30)
-                      : Btn('اسمح', key: Key('allow-${p.name}'), height: 40, size: 14, onTap: () => _allow(p)),
+                      : Btn('اسمح',
+                          key: Key('allow-${p.name}'),
+                          kind: p == next ? Kind.primary : Kind.outline,
+                          height: 48,
+                          onTap: () => _allow(p)),
                 ),
               ]),
             ),
           ),
         if (autostart)
           Panel(
-            radius: 18,
+            radius: 16,
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Text('وكمان: «التشغيل التلقائي»', style: ts(16, weight: FontWeight.w800, color: C.ink)),
               Text('موبايلك بيوقف التطبيقات لما تسكّرها. من إعدادات باصك شغّل «التشغيل التلقائي»، عشان المنبّه والإشعارات توصلك',
                   style: ts(13, color: C.muted)),
               const SizedBox(height: 8),
-              Btn('افتح إعدادات باصك', kind: Kind.ghost, height: 42, size: 14, onTap: () => unawaited(_p.openSettings())),
+              Btn('افتح إعدادات باصك', kind: Kind.ghost, height: 48, onTap: () => unawaited(_p.openSettings())),
             ]),
           ),
       ],

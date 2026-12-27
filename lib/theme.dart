@@ -64,7 +64,7 @@ ThemeData appTheme() => ThemeData(
       textSelectionTheme: const TextSelectionThemeData(cursorColor: C.navy),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: const Color(0xFF2A3150),
-        contentTextStyle: ts(14, weight: FontWeight.w700, color: C.white),
+        contentTextStyle: ts(13, weight: FontWeight.w700, color: C.white),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),

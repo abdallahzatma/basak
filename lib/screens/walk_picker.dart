@@ -66,7 +66,7 @@ class _WalkPickerState extends State<WalkPicker> {
           final meters = widget.c.homeMeters;
           final walk = widget.c.walk;
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-            Text('قديش المشي من البيت لمحطتك؟', style: ts(15, weight: FontWeight.w800, color: C.ink)),
+            Text('قديش المشي من البيت لمحطتك؟', style: ts(16, weight: FontWeight.w800, color: C.ink)),
             const SizedBox(height: 8),
             Segmented<bool>(
               options: const [(false, 'أكتبها', null), (true, 'بيتي عالخريطة', null)],
@@ -90,22 +90,22 @@ class _WalkPickerState extends State<WalkPicker> {
                   child: DigitsField(key: const Key('walk-minutes'), controller: _minutes, maxLength: 2, onChanged: _typed),
                 ),
                 const SizedBox(width: 10),
-                Expanded(child: Text('دقيقة مشي (من 1 لـ60)', style: ts(14, color: C.muted))),
+                Expanded(child: Text('دقيقة مشي (من 1 لـ60)', style: ts(13, color: C.muted))),
               ])
             else ...[
               if (widget.c.walkFromHome && meters != null && walk != null)
                 Text(
                     'من بيتك لمحطتك حوالي ${meters < 950 ? '${(meters / 10).round() * 10} متر' : '${(meters / 1000).toStringAsFixed(1)} كيلو'}، يعني ${minutesText(Duration(minutes: walk))} مشي',
                     textAlign: TextAlign.center,
-                    style: ts(14, weight: FontWeight.w800, color: C.green))
+                    style: ts(13, weight: FontWeight.w800, color: C.green))
               else if (widget.c.walkFromHome)
-                Text('اختار محطتك، ومنحسب المسافة', textAlign: TextAlign.center, style: ts(14, color: C.muted)),
+                Text('اختار محطتك، ومنحسب المسافة', textAlign: TextAlign.center, style: ts(13, color: C.muted)),
               const SizedBox(height: 6),
               Btn(widget.c.home == null ? 'حدّد بيتك عالخريطة' : 'غيّر مكان البيت',
                   key: const Key('pick-home'),
                   kind: Kind.soft,
                   height: 46,
-                  size: 14,
+                  
                   icon: Icons.home_rounded,
                   onTap: widget.c.stations.isEmpty ? null : _pickHome),
               const SizedBox(height: 4),
@@ -204,7 +204,7 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           child: Text('© OpenStreetMap contributors',
-                              textDirection: TextDirection.ltr, style: ts(12, color: C.ink)),
+                              textDirection: TextDirection.ltr, style: ts(13, color: C.ink)),
                         ),
                       ),
                     ),
@@ -219,14 +219,14 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                   child: SquareButton(Icons.arrow_back_rounded, tooltip: 'رجوع', onTap: () => Navigator.pop(context)),
                 ),
                 const Positioned(
-                    top: 68, child: Pill('حرّك الخريطة لبيتك', background: C.ink, foreground: C.white, size: 14, height: 34)),
+                    top: 68, child: Pill('حرّك الخريطة لبيتك', background: C.ink, foreground: C.white, size: 13, height: 34)),
               ]),
             ),
             Padding(
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Btn(_locating ? 'عم ناخد الموقع...' : 'أنا هلأ بالبيت، خذ مكاني',
-                    kind: Kind.ghost, height: 46, size: 14, onTap: _locating ? null : _here),
+                    kind: Kind.ghost, height: 48, onTap: _locating ? null : _here),
                 const SizedBox(height: 10),
                 Btn('هون بيتي', onTap: () => Navigator.pop(context, _point)),
               ]),

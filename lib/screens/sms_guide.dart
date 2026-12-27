@@ -101,7 +101,7 @@ class _SmsGuideScreenState extends State<SmsGuideScreen> with SingleTickerProvid
                     child: Padding(
                       padding: const EdgeInsets.all(8),
                       child: CircleAvatar(
-                        radius: 13,
+                        radius: 12,
                         backgroundColor: k == i ? C.navy : C.bg,
                         child: Text('${k + 1}', style: ts(13, weight: FontWeight.w800, color: k == i ? C.white : C.ink)),
                       ),
@@ -137,7 +137,7 @@ class _PhoneMock extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Center(child: Container(width: 60, height: 6, decoration: ShapeDecoration(color: C.ink, shape: const StadiumBorder()))),
             const SizedBox(height: 12),
-            Text(title, textAlign: TextAlign.center, style: ts(15, weight: FontWeight.w800, color: C.navy)),
+            Text(title, textAlign: TextAlign.center, style: ts(16, weight: FontWeight.w800, color: C.navy)),
             const SizedBox(height: 10),
             for (var i = 0; i < rows.length; i++)
               Padding(

@@ -80,12 +80,12 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 20),
                         child: Column(children: [
-                          Text('باصك', style: ts(52, weight: FontWeight.w800, color: C.navy, height: 1.35)),
+                          Text('باصك', style: ts(56, weight: FontWeight.w800, color: C.navy, height: 1.35)),
                           const SizedBox(height: 8),
-                          Text('نقل موظفي الجمعية', style: ts(18, weight: FontWeight.w800, color: C.ink)),
+                          Text('نقل موظفي الجمعية', style: ts(16, weight: FontWeight.w800, color: C.ink)),
                           const SizedBox(height: 4),
                           Text('وين الباص ومتى بيوصلك، حتى على نت ضعيف',
-                              textAlign: TextAlign.center, style: ts(15, color: C.muted)),
+                              textAlign: TextAlign.center, style: ts(16, color: C.muted)),
                         ]),
                       ),
                     ),

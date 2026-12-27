@@ -47,11 +47,11 @@ class AlarmSettings extends StatelessWidget {
         DigitsField(key: const Key('lead-minutes'), controller: field, maxLength: 3, hint: 'دقايق'),
         Text('من دقيقة لـ180', style: ts(13, color: C.muted)),
       ], actions: [
-        Btn('احفظ', height: 48, size: 15, onTap: () {
+        Btn('احفظ', height: 48, onTap: () {
           final v = int.tryParse(field.text);
           if (v != null && v >= 1 && v <= 180) Navigator.pop(context, v);
         }),
-        Btn('إلغاء', kind: Kind.soft, height: 48, size: 15, onTap: () => Navigator.pop(context)),
+        Btn('إلغاء', kind: Kind.soft, height: 48, onTap: () => Navigator.pop(context)),
       ]),
     );
     return m;
@@ -76,8 +76,8 @@ class AlarmSettings extends StatelessWidget {
         builder: (context, set) => AppDialog(title: 'أيام المنبّه', children: [
           DayChips(days: days, onToggle: (d) => set(() => days.contains(d) ? days.remove(d) : days.add(d))),
         ], actions: [
-          Btn('احفظ', height: 48, size: 15, onTap: days.isEmpty ? null : () => Navigator.pop(context, true)),
-          Btn('إلغاء', kind: Kind.soft, height: 48, size: 15, onTap: () => Navigator.pop(context, false)),
+          Btn('احفظ', height: 48, onTap: days.isEmpty ? null : () => Navigator.pop(context, true)),
+          Btn('إلغاء', kind: Kind.soft, height: 48, onTap: () => Navigator.pop(context, false)),
         ]),
       ),
     );
@@ -104,6 +104,9 @@ class AlarmSettings extends StatelessWidget {
     if (lead != null && context.mounted) await _set(context, plan.copyWith(lead: lead));
   }
 
+  static const _lock =
+      Padding(padding: EdgeInsetsDirectional.only(start: 8), child: Icon(Icons.lock_outline_rounded, size: 18, color: C.muted));
+
   static String leadText(int m) => m == 60 ? 'ساعة' : minutesText(Duration(minutes: m));
 
   @override
@@ -123,14 +126,20 @@ class AlarmSettings extends StatelessWidget {
         ),
         if (plan.on) ...[
           if (goLocked case final locked?)
-            SettingRow(locked, value: clockMinutes(plan.morning), onTap: () => toast(context, lockedNote))
+            SettingRow(locked,
+                value: clockMinutes(plan.morning),
+                trailing: _lock,
+                onTap: () => toast(context, lockedNote))
           else
             SettingRow(goLabel, value: clockMinutes(plan.morning), onTap: () async {
               final t = await _pick(context, plan.morning);
               if (t != null && context.mounted) await _set(context, plan.copyWith(morning: t));
             }),
           if (backLocked case final locked?)
-            SettingRow(locked, value: clockMinutes(evening!), onTap: () => toast(context, lockedNote))
+            SettingRow(locked,
+                value: clockMinutes(evening!),
+                trailing: _lock,
+                onTap: () => toast(context, lockedNote))
           else
             SettingRow(
               backLabel,

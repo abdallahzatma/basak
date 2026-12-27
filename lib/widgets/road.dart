@@ -203,9 +203,9 @@ class RoadList extends StatelessWidget {
   static Widget header(String title) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8),
         child: Row(children: [
-          Expanded(child: Text(title, style: ts(14, weight: FontWeight.w800, color: C.muted))),
+          Expanded(child: Text(title, style: ts(13, weight: FontWeight.w800, color: C.muted))),
           for (final t in const ['وصول', 'مغادرة'])
-            SizedBox(width: 56, child: Text(t, textAlign: TextAlign.center, style: ts(14, weight: FontWeight.w800, color: C.muted))),
+            SizedBox(width: 56, child: Text(t, textAlign: TextAlign.center, style: ts(13, weight: FontWeight.w800, color: C.muted))),
         ]),
       );
 
@@ -217,7 +217,7 @@ class RoadList extends StatelessWidget {
                 fit: BoxFit.scaleDown,
                 child: Text(t.estimate ? '~${t.text}' : t.text,
                     textDirection: TextDirection.ltr,
-                    style: ts(14,
+                    style: ts(13,
                         weight: t.estimate || t.planned ? FontWeight.w500 : FontWeight.w800,
                         color: t.estimate || t.planned ? C.muted : C.ink)),
               ),
@@ -228,7 +228,7 @@ class RoadList extends StatelessWidget {
       : Semantics(
           button: true,
           selected: s.mine,
-          child: InkWell(borderRadius: BorderRadius.circular(14), onTap: s.onTap, child: child),
+          child: InkWell(borderRadius: BorderRadius.circular(16), onTap: s.onTap, child: child),
         );
 
   @override
@@ -245,7 +245,7 @@ class RoadList extends StatelessWidget {
               left: 0,
               right: 0,
               height: h - 6,
-              child: DecoratedBox(decoration: BoxDecoration(color: C.mustSoft, borderRadius: BorderRadius.circular(14))),
+              child: DecoratedBox(decoration: BoxDecoration(color: C.mustSoft, borderRadius: BorderRadius.circular(16))),
             ),
         Positioned.fill(child: CustomPaint(painter: _RoadPainter(stops, h, _center))),
         Column(children: [
@@ -269,7 +269,7 @@ class RoadList extends StatelessWidget {
                       Text(s.note!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: ts(12, weight: FontWeight.w700, color: s.mine ? C.red : C.muted, height: 1.3)),
+                          style: ts(13, weight: FontWeight.w700, color: s.mine ? C.red : C.muted, height: 1.3)),
                   ]),
                 ),
                 if (columns) ...[_time(s.arrive), _time(s.depart)],
@@ -336,7 +336,7 @@ class _LiveLineState extends State<LiveLine> with SingleTickerProviderStateMixin
         const SizedBox(width: 8),
         Flexible(
           child: Text(widget.label,
-              textAlign: TextAlign.center, style: ts(15, weight: FontWeight.w700, color: widget.color)),
+              textAlign: TextAlign.center, style: ts(16, weight: FontWeight.w700, color: widget.color)),
         ),
       ]);
 }

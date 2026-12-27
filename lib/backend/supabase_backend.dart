@@ -244,6 +244,16 @@ class SupabaseBackend implements Backend {
   Future<void> adminAddLine(String token, String name) => _rpc('admin_add_line', {'p_token': token, 'p_name': name});
 
   @override
+  Future<void> adminRenameLine(String token, String lineId, String name) =>
+      _rpc('admin_rename_line', {'p_token': token, 'p_line_id': lineId, 'p_name': name});
+
+  @override
+  Future<void> adminDeleteLine(String token, String lineId, {String? moveTo}) async {
+    final res = await _rpc('admin_delete_line', {'p_token': token, 'p_line_id': lineId, 'p_move_to': moveTo});
+    if (res is Map && res['error'] != null) throw BackendException(backendMessage('${res['error']}'));
+  }
+
+  @override
   Future<NewDriverCodes> adminAddDriver(String token, String name, String phone, String lineId) async {
     final r = await _map(
         'admin_add_driver', {'p_token': token, 'p_name': name, 'p_phone': phone, 'p_line_id': lineId});

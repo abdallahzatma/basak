@@ -103,7 +103,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
           child: Container(
-            decoration: BoxDecoration(color: const Color(0xFFE9E8E2), borderRadius: BorderRadius.circular(18)),
+            decoration: BoxDecoration(color: const Color(0xFFE9E8E2), borderRadius: BorderRadius.circular(16)),
             child: Segmented<bool>(
               options: const [(false, 'الرحلات', null), (true, 'الإحصائيات', null)],
               value: _stats,
@@ -117,7 +117,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         Expanded(
           child: report == null
               ? _error == null
-                  ? Center(child: Text('عم نحمّل...', style: ts(15, weight: FontWeight.w700, color: C.muted)))
+                  ? Center(child: Text('عم نحمّل...', style: ts(16, weight: FontWeight.w700, color: C.muted)))
                   : ListView(children: [
                       EmptyState(Icons.wifi_off_rounded, 'ما قدرنا نجيب التقارير', _error!,
                           action: Btn('حاول مرة ثانية', onTap: _load)),
@@ -141,7 +141,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
           width: 56,
           child: Text(s,
               textAlign: TextAlign.center,
-              style: ts(14, weight: FontWeight.w800, color: head ? C.muted : C.ink)),
+              style: ts(13, weight: FontWeight.w800, color: head ? C.muted : C.ink)),
         );
     String time(DateTime? d) => d == null ? '–' : clock(d, period: false);
     return _box(ExpansionTile(
@@ -151,7 +151,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       collapsedIconColor: C.ink,
       tilePadding: const EdgeInsets.symmetric(horizontal: 14),
       childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-      title: Text('${t.driver}، ${t.line}${t.dir == TripDir.back ? '، رجعة' : ''}${t.by == null ? '' : '، ساقها ${t.by}'}', style: ts(15, weight: FontWeight.w800, color: C.ink)),
+      title: Text('${t.driver}، ${t.line}${t.dir == TripDir.back ? '، رجعة' : ''}${t.by == null ? '' : '، ساقها ${t.by}'}', style: ts(16, weight: FontWeight.w800, color: C.ink)),
       subtitle: Text(
           [
             if (t.presentAt != null) 'حضر ${time(t.presentAt)}',
@@ -169,7 +169,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: Row(children: [
-                Expanded(child: Text(s.name, style: ts(14, weight: FontWeight.w700, color: C.ink))),
+                Expanded(child: Text(s.name, style: ts(13, weight: FontWeight.w700, color: C.ink))),
                 cell(time(s.at)),
                 cell(time(s.leftAt)),
               ]),
@@ -198,7 +198,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   child: Text(
                       '${b.driver}: عطل بالباص، بلّغ ${clock(b.at, period: false)}'
                       '${b.fixedAt == null ? '' : '، وتصلّح ${clock(b.fixedAt!, period: false)}'}',
-                      style: ts(14, weight: FontWeight.w800, color: C.red)),
+                      style: ts(13, weight: FontWeight.w800, color: C.red)),
                 ),
               ]),
             ),
@@ -215,7 +215,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       for (final d in order) ...[
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
-          child: Text(dayName(d), style: ts(14, weight: FontWeight.w800, color: C.muted)),
+          child: Text(dayName(d), style: ts(13, weight: FontWeight.w800, color: C.muted)),
         ),
         ...days[d]!,
       ],
@@ -228,8 +228,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
     Widget figure(String n, String label, Color color) => Expanded(
           child: Panel(
             child: Column(children: [
-              Text(n, style: ts(30, weight: FontWeight.w800, color: color, height: 1.2)),
-              Text(label, style: ts(14, weight: FontWeight.w700, color: C.muted)),
+              Text(n, style: ts(22, weight: FontWeight.w800, color: color, height: 1.2)),
+              Text(label, style: ts(13, weight: FontWeight.w700, color: C.muted)),
             ]),
           ),
         );
@@ -258,12 +258,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 child: Row(children: [
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(s.name, style: ts(14, weight: FontWeight.w800, color: C.ink)),
+                      Text(s.name, style: ts(13, weight: FontWeight.w800, color: C.ink)),
                       Text(s.late > 0 ? 'تأخر ${s.late} من ${s.visits}' : 'بوقته',
                           style: ts(13, weight: FontWeight.w800, color: s.late > 0 ? C.red : C.green)),
                     ]),
                   ),
-                  Text(minuteText(s.usualMinute), style: ts(14, weight: FontWeight.w800, color: C.ink)),
+                  Text(minuteText(s.usualMinute), style: ts(13, weight: FontWeight.w800, color: C.ink)),
                 ]),
               ),
             ],

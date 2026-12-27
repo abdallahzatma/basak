@@ -70,7 +70,7 @@ class _SoundCheckState extends State<SoundCheck> {
         child: InkWell(
           onTap: fixable ? _settings : _test,
           child: Text('$problem. ${fixable ? 'اكبس وصلّحها' : 'اكبس وجرّب'}',
-              textAlign: TextAlign.center, style: ts(14, weight: FontWeight.w700, color: C.red)),
+              textAlign: TextAlign.center, style: ts(13, weight: FontWeight.w700, color: C.red)),
         ),
       );
     }
@@ -81,7 +81,7 @@ class _SoundCheckState extends State<SoundCheck> {
         Notice(problem, background: C.redSoft, foreground: C.red),
       ] else if (_tested) ...[
         const SizedBox(height: 8),
-        Text('ما سمعته؟ افتح الإعدادات وشغّل الصوت', textAlign: TextAlign.center, style: ts(14, color: C.muted)),
+        Text('ما سمعته؟ افتح الإعدادات وشغّل الصوت', textAlign: TextAlign.center, style: ts(13, color: C.muted)),
       ],
       if (fixable || (problem == null && _tested))
         Center(child: LinkText('إعدادات صوت التنبيه', onTap: _settings)),

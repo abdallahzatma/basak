@@ -53,10 +53,14 @@ class PickStopView extends StatelessWidget {
               ]),
             ),
           ),
-          const SizedBox(height: 14),
-          Panel(child: walkPicker),
-          const SizedBox(height: 8),
-          Text('مرة وحدة، وبعدها بنقلك متى تطلع', textAlign: TextAlign.center, style: ts(14, color: C.muted)),
+          const SizedBox(height: 16),
+          if (selected == null)
+            Text('اكبس على محطتك', textAlign: TextAlign.center, style: ts(13, color: C.muted))
+          else ...[
+            Panel(child: walkPicker),
+            const SizedBox(height: 8),
+            Text('مرة وحدة، وبعدها بنقلك متى تطلع', textAlign: TextAlign.center, style: ts(13, color: C.muted)),
+          ],
         ],
       );
 }

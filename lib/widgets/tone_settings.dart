@@ -53,32 +53,31 @@ class _ToneSettingsState extends State<ToneSettings> {
 
   @override
   Widget build(BuildContext context) {
-    Widget choice(String label, VoidCallback onTap) => Expanded(
-          child: Pill(label, size: 13, background: C.bg, foreground: C.ink, onTap: onTap),
+    final name = _tone?.name ?? 'منبّه الموبايل';
+    final bundled = _tone?.bundled ?? false;
+    final custom = !const ['قم يا عبد', 'زمور باصك'].contains(name);
+    Widget choice(String label, bool on, VoidCallback onTap, {String? subtitle}) => Semantics(
+          inMutuallyExclusiveGroup: true,
+          checked: on,
+          child: SettingRow(label,
+              subtitle: subtitle,
+              trailing: Icon(on ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                  color: on ? C.navy : C.muted),
+              onTap: onTap),
         );
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-      Text('نغمة المنبّه: ${_tone?.name ?? 'منبّه الموبايل'}',
-          style: ts(13, weight: FontWeight.w700, color: C.muted)),
-      const SizedBox(height: 6),
-      Row(children: [
-        if (_tone?.bundled ?? false) ...[
-          choice('قم يا عبد', () => _set('wake_up')),
-          const SizedBox(width: 6),
-        ],
-        choice('زمور باصك', () => _set('horn')),
+      RowCard([
+        if (bundled) choice('قم يا عبد', name == 'قم يا عبد', () => _set('wake_up')),
+        choice('زمور باصك', name == 'زمور باصك', () => _set('horn')),
+        choice('من نغمات الموبايل', custom, _ringtone, subtitle: custom ? name : null),
+        SettingRow('ملف صوتي', subtitle: 'من ملفات الموبايل', onTap: _file),
       ]),
-      const SizedBox(height: 6),
+      const SizedBox(height: 16),
       Row(children: [
-        choice('من نغمات الموبايل', _ringtone),
-        const SizedBox(width: 6),
-        choice('ملف صوتي', _file),
-      ]),
-      const SizedBox(height: 8),
-      Row(children: [
-        Expanded(child: Btn('اسمعها', kind: Kind.soft, height: 44, size: 14, onTap: () => unawaited(previewAlarm()))),
+        Expanded(child: Btn('اسمعها', kind: Kind.outline, height: 48, onTap: () => unawaited(previewAlarm()))),
         const SizedBox(width: 8),
         Expanded(
-          child: Btn('جرّب بعد دقيقة', key: const Key('test-alarm'), kind: Kind.soft, height: 44, size: 14, onTap: () async {
+          child: Btn('جرّب بعد دقيقة', key: const Key('test-alarm'), kind: Kind.soft, height: 48, onTap: () async {
             await testAlarmSoon();
             if (context.mounted) toast(context, 'رح يرن بعد دقيقة. طفّي الشاشة واستنى');
           }),

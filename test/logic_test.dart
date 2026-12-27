@@ -1036,6 +1036,27 @@ void main() {
       await expectLater(backend.adminCopyStations('admin', ['s1'], from.id, move: true), throwsA(isA<BackendException>()));
     });
 
+    test('a line is renamed, and deleted only when it has no stations', () async {
+      final (backend, _, _) = await setup(DateTime(2026, 12, 28, 6, 50));
+      await backend.adminAddLine('admin', 'خط جديد');
+      Future<List<AdminLine>> lines() async => (await backend.adminOverview('admin')).lines;
+      final from = (await lines()).firstWhere((l) => l.name == 'خط الصبح');
+      final to = (await lines()).firstWhere((l) => l.name == 'خط جديد');
+      final link = await backend.riderJoin('482715');
+      await backend.adminRenameLine('admin', from.id, ' خط أبو رمضان ');
+      expect((await lines()).firstWhere((l) => l.id == from.id).name, 'خط أبو رمضان');
+      await expectLater(backend.adminDeleteLine('admin', from.id, moveTo: to.id), throwsA(isA<BackendException>()));
+      await backend.adminCopyStations('admin', [for (final s in from.stations) s.id], to.id, move: true);
+      // على الخط سواق: ما بينحذف بدون ما ننقله.
+      await expectLater(backend.adminDeleteLine('admin', from.id), throwsA(isA<BackendException>()));
+      await backend.adminDeleteLine('admin', from.id, moveTo: to.id);
+      expect((await lines()).map((l) => l.id), isNot(contains(from.id)));
+      final d = (await backend.adminOverview('admin')).drivers.firstWhere((d) => d.id == 'd1');
+      expect(d.lineId, to.id);
+      // الموظف بضل داخل، وبيشوف محطات الخط الجديد.
+      expect((await backend.riderSnapshot(link.token, null)).stations!.length, from.stations.length);
+    });
+
     test('a new employee code signs the old riders out', () async {
       final (backend, _, _) = await setup(DateTime(2026, 12, 28, 6, 50));
       final old = await backend.riderJoin('482715');

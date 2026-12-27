@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/material.dart';
@@ -27,6 +26,7 @@ import '../widgets/road.dart';
 import '../widgets/sound_check.dart';
 import '../widgets/switch_row.dart';
 import 'rider_screen.dart';
+import 'confirm_leave.dart';
 
 class DriverShell extends StatefulWidget {
   const DriverShell({super.key, required this.state});
@@ -132,9 +132,9 @@ class _LocationGate extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 const Icon(Icons.location_off_rounded, size: 72, color: C.white),
                 const SizedBox(height: 12),
-                Text(title, textAlign: TextAlign.center, style: ts(26, weight: FontWeight.w800, color: C.white)),
+                Text(title, textAlign: TextAlign.center, style: ts(22, weight: FontWeight.w800, color: C.white)),
                 const SizedBox(height: 8),
-                Text(text, textAlign: TextAlign.center, style: ts(15, color: C.white, height: 1.6)),
+                Text(text, textAlign: TextAlign.center, style: ts(16, color: C.white, height: 1.6)),
                 if (button != null) ...[
                   const SizedBox(height: 18),
                   Btn(button, kind: Kind.white, onTap: () async {
@@ -153,7 +153,10 @@ class _LocationGate extends StatelessWidget {
             if (controller.running)
               Center(child: LinkText('إنهاء الرحلة', onTap: controller.end))
             else
-              Center(child: LinkText('تسجيل الخروج', color: C.muted, onTap: state.logout)),
+              Center(
+                  child: LinkText('تسجيل الخروج', color: C.muted, onTap: () async {
+                if (await confirmDriverLogout(context)) await state.logout();
+              })),
           ]),
         ),
       ),
@@ -646,13 +649,13 @@ class _BrokenNote extends StatelessWidget {
               textAlign: TextAlign.center, style: ts(16, weight: FontWeight.w800, color: C.red)),
           if (controller.brokenPending)
             Text('التبليغ بيوصل لتطبيق الموظفين لما يرجع النت.',
-                textAlign: TextAlign.center, style: ts(14, weight: FontWeight.w700, color: C.red)),
+                textAlign: TextAlign.center, style: ts(13, weight: FontWeight.w700, color: C.red)),
           if (controller.smsOn) ...[
             const SizedBox(height: 4),
-            Text(_sentLine(controller), textAlign: TextAlign.center, style: ts(14, weight: FontWeight.w700, color: C.red)),
+            Text(_sentLine(controller), textAlign: TextAlign.center, style: ts(13, weight: FontWeight.w700, color: C.red)),
           ],
           const SizedBox(height: 12),
-          Btn('الباص تصلّح', kind: Kind.leaf, height: 46, onTap: () => _confirmFixed(context, controller)),
+          Btn('الباص تصلّح', kind: Kind.leaf, height: 48, onTap: () => _confirmFixed(context, controller)),
         ]),
       );
 }
@@ -671,9 +674,9 @@ class _DeviceAlert extends StatelessWidget {
       decoration: BoxDecoration(color: C.red, borderRadius: BorderRadius.circular(16)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(gps ? 'الـGPS مطفي!' : 'بيانات الموبايل مطفية!',
-            textAlign: TextAlign.center, style: ts(26, weight: FontWeight.w800, color: C.white)),
+            textAlign: TextAlign.center, style: ts(22, weight: FontWeight.w800, color: C.white)),
         Text(gps ? 'الموظفين مش شايفين وين الباص' : 'الموظفين مش عم يوصلهم مكانك',
-            textAlign: TextAlign.center, style: ts(14, color: C.white)),
+            textAlign: TextAlign.center, style: ts(13, color: C.white)),
         const SizedBox(height: 12),
         Btn(gps ? 'شغّل الـGPS' : 'شغّل البيانات',
             kind: Kind.white, height: 50, onTap: gps ? controller.guard.openGpsSettings : controller.guard.openDataSettings),
@@ -721,8 +724,8 @@ class _TripView extends StatelessWidget {
             Row(children: [
               _PulseDot(color: dot, pulse: !offline && !controller.gpsOff),
               const SizedBox(width: 8),
-              Expanded(child: Text(status, style: ts(18, weight: FontWeight.w800, color: C.white))),
-              Text('بلشت ${clock(trip.startedAt, period: false)}', style: ts(14, weight: FontWeight.w700, color: C.white)),
+              Expanded(child: Text(status, style: ts(16, weight: FontWeight.w800, color: C.white))),
+              Text('بلشت ${clock(trip.startedAt, period: false)}', style: ts(13, weight: FontWeight.w700, color: C.white)),
             ]),
           ]),
         ),
@@ -737,7 +740,7 @@ class _TripView extends StatelessWidget {
           Panel(
             radius: 16,
             child: Column(children: [
-              Text(next == null ? 'وصلت' : 'المحطة الجاية', style: ts(14, weight: FontWeight.w800, color: C.muted)),
+              Text(next == null ? 'وصلت' : 'المحطة الجاية', style: ts(13, weight: FontWeight.w800, color: C.muted)),
               AnimatedSwitcher(
                 duration: anim(context, 400),
                 transitionBuilder: (child, a) => FadeTransition(
@@ -745,7 +748,7 @@ class _TripView extends StatelessWidget {
                 child: FittedBox(
                   key: ValueKey(last),
                   fit: BoxFit.scaleDown,
-                  child: Text(next?.name ?? 'آخر محطة', style: ts(44, weight: FontWeight.w800, color: C.ink, height: 1.35)),
+                  child: Text(next?.name ?? 'آخر محطة', style: ts(56, weight: FontWeight.w800, color: C.ink, height: 1.35)),
                 ),
               ),
               Text.rich(
@@ -759,21 +762,20 @@ class _TripView extends StatelessWidget {
                     ]),
                 ]),
                 textAlign: TextAlign.center,
-                style: ts(14, weight: FontWeight.w800, color: C.muted),
+                style: ts(13, weight: FontWeight.w800, color: C.muted),
               ),
             ]),
           ),
-          const SizedBox(height: 12),
-          _TripStops(controller: controller),
-          const SizedBox(height: 12),
-          if (!controller.gpsOff)
-            offline
-                ? Notice(
-                    controller.pendingStations == 0
-                        ? 'المحطات بتنحفظ على موبايلك، وبتنبعت لما يرجع'
-                        : 'في ${stationsCount(controller.pendingStations)} محفوظة على موبايلك، وبتنبعت لما يرجع',
-                    icon: Icons.wifi_off_rounded)
-                : const Notice('النت شغّال، والمحطات بتتسجل لحالها', background: C.greenSoft, foreground: C.green),
+          const SizedBox(height: 16),
+          RowCard([SettingRow('كل المحطات وأوقاتها', onTap: () => _showAll(context))]),
+          if (offline && !controller.gpsOff) ...[
+            const SizedBox(height: 16),
+            Notice(
+                controller.pendingStations == 0
+                    ? 'المحطات بتنحفظ على موبايلك، وبتنبعت لما يرجع'
+                    : 'في ${stationsCount(controller.pendingStations)} محفوظة على موبايلك، وبتنبعت لما يرجع',
+                icon: Icons.wifi_off_rounded),
+          ],
           if (controller.smsOn && controller.smsSubs.isNotEmpty) ...[
             const SizedBox(height: 10),
             Text(_sentLine(controller), textAlign: TextAlign.center, style: ts(13, weight: FontWeight.w700, color: C.muted)),
@@ -782,7 +784,6 @@ class _TripView extends StatelessWidget {
             const SizedBox(height: 4),
             Text(warning, textAlign: TextAlign.center, style: ts(13, weight: FontWeight.w800, color: C.red)),
           ],
-          Center(child: LinkText('كل المحطات', onTap: () => _showAll(context))),
           if (demo != null)
             Wrap(alignment: WrapAlignment.center, children: [
               LinkText(demo.offline ? 'للتجربة: رجّع النت' : 'للتجربة: اقطع النت', color: C.muted, onTap: () {
@@ -809,7 +810,7 @@ class _TripView extends StatelessWidget {
             if (stations.length > 1)
               Text('لما توصل ${stations.last.name} بتنتهي الرحلة لحالها',
                   textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: ts(14, weight: FontWeight.w800, color: C.green)),
+                  style: ts(13, weight: FontWeight.w800, color: C.green)),
             const SizedBox(height: 8),
             _HoldToEnd(onEnd: controller.end),
             Center(child: LinkText('الباص خربان', color: C.red, onTap: () => _confirmBreakdown(context, controller))),
@@ -827,9 +828,9 @@ class _TripView extends StatelessWidget {
             final trip = controller.trip;
             if (trip == null) return const SizedBox(height: 80);
             return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('بلشت ${clock(trip.startedAt, period: false)}', style: ts(20, weight: FontWeight.w800, color: C.ink)),
+              Text('بلشت ${clock(trip.startedAt, period: false)}', style: ts(22, weight: FontWeight.w800, color: C.ink)),
               const SizedBox(height: 10),
-              _TripStops(controller: controller, all: true),
+              _TripStops(controller: controller),
               const SizedBox(height: 12),
               Btn('إغلاق', kind: Kind.soft, height: 48, onTap: () => Navigator.pop(context)),
             ]);
@@ -840,10 +841,9 @@ class _TripView extends StatelessWidget {
 
 /// محطات الرحلة: آخر محطتين مرقوا والجاية (أو كلها).
 class _TripStops extends StatelessWidget {
-  const _TripStops({required this.controller, this.all = false});
+  const _TripStops({required this.controller});
 
   final TripController controller;
-  final bool all;
 
   @override
   Widget build(BuildContext context) {
@@ -851,8 +851,8 @@ class _TripStops extends StatelessWidget {
     if (trip == null) return const SizedBox.shrink();
     final stations = trip.stations;
     final last = trip.lastReached;
-    final from = all ? 0 : math.max(0, last - 1);
-    final to = all ? stations.length : math.min(stations.length, from + 3);
+    const from = 0;
+    final to = stations.length;
     final rows = <RoadStop>[
       for (var i = from; i < to; i++)
         () {
@@ -995,7 +995,7 @@ class _HoldToEndState extends State<_HoldToEnd> with SingleTickerProviderStateMi
                   ),
                   Expanded(
                     child: Text('اضغط مطوّل لإنهاء الرحلة',
-                        textAlign: TextAlign.center, style: ts(17, weight: FontWeight.w800, color: C.white)),
+                        textAlign: TextAlign.center, style: ts(16, weight: FontWeight.w800, color: C.white)),
                   ),
                   const SizedBox(width: 20),
                 ]),
@@ -1085,9 +1085,11 @@ class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
             header: AppHeader('الإعدادات', onBack: () => Navigator.of(context).pop()),
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
             bottom: Center(
-              child: LinkText('تسجيل الخروج', color: C.red, onTap: () {
-                Navigator.of(context).popUntil((r) => r.isFirst);
-                state.logout();
+              child: LinkText('تسجيل الخروج', color: C.red, onTap: () async {
+                final navigator = Navigator.of(context);
+                if (!await confirmDriverLogout(context, running: controller.running)) return;
+                navigator.popUntil((r) => r.isFirst);
+                await state.logout();
               }),
             ),
             children: [
@@ -1266,7 +1268,7 @@ class _SimPicker extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.only(top: 6),
         child: Pill(label,
-            size: 14,
+            size: 13,
             background: on ? C.navy : C.bg,
             foreground: on ? C.white : C.ink,
             onTap: () => controller.setSim(id)),
@@ -1320,7 +1322,7 @@ class _SmsSettings extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text(label, style: ts(15, weight: FontWeight.w800, color: C.ink)),
+                Text(label, style: ts(16, weight: FontWeight.w800, color: C.ink)),
                 Text(detail, style: ts(13, color: C.muted)),
               ]),
             ),
@@ -1348,7 +1350,7 @@ class _SmsSettings extends StatelessWidget {
         option(SmsMode.stations, 'محطة محطة', 'كل موظف بتوصله لما الباص يطلع من المحطة اللي قبله'),
         const SizedBox(height: 10),
         Text(subs.isEmpty ? 'لسا المسؤول ما ضاف أرقام' : 'الأرقام: ${subs.length}',
-            style: ts(14, weight: FontWeight.w700, color: C.ink)),
+            style: ts(13, weight: FontWeight.w700, color: C.ink)),
         for (final s in subs) ...[
           const Divider(height: 1, color: C.line),
           InkWell(
@@ -1364,7 +1366,7 @@ class _SmsSettings extends StatelessWidget {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(s.name.isEmpty ? s.phone : s.name,
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(14, weight: FontWeight.w800, color: C.ink)),
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(13, weight: FontWeight.w800, color: C.ink)),
                     Text(names[s.stationId] ?? 'بدون محطة',
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(13, color: C.muted)),
                   ]),

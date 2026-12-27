@@ -23,7 +23,7 @@ class SwitchRow extends StatelessWidget {
                 Container(
                   width: 40,
                   height: 40,
-                  decoration: BoxDecoration(color: C.greenSoft, borderRadius: BorderRadius.circular(14)),
+                  decoration: BoxDecoration(color: C.greenSoft, borderRadius: BorderRadius.circular(16)),
                   child: Icon(icon, color: C.green, size: 22),
                 ),
                 const SizedBox(width: 12),

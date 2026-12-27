@@ -6,7 +6,6 @@ import '../theme.dart';
 import '../widgets/kit.dart';
 import '../widgets/sound_check.dart';
 import 'walk_picker.dart';
-import 'bus_alarm_sheet.dart';
 import 'permissions_screen.dart';
 
 /// «نبّهني»: متى بدك إشعار.
@@ -67,7 +66,7 @@ class _AlertsState extends State<_Alerts> {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(label, style: ts(16, weight: FontWeight.w800, color: C.ink)),
-                  Text(detail, style: ts(14, color: C.muted)),
+                  Text(detail, style: ts(13, color: C.muted)),
                 ]),
               ),
               const SizedBox(width: 12),
@@ -88,7 +87,7 @@ class _AlertsState extends State<_Alerts> {
   @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
         Text(widget.c.pushToken == null ? 'الإشعارات مش مجهزة بهالنسخة' : 'إشعار على موبايلك، بدو نت',
-            style: ts(14, color: C.muted)),
+            style: ts(13, color: C.muted)),
         const SizedBox(height: 10),
         for (final (value, label, detail) in _options) _option(value, label, detail),
         if (_choice == RiderAlert.leave) Padding(padding: const EdgeInsets.only(bottom: 10), child: WalkPicker(widget.c)),
@@ -98,14 +97,6 @@ class _AlertsState extends State<_Alerts> {
         Btn(_busy ? 'لحظة...' : 'احفظ', onTap: _busy ? null : _save),
         const SizedBox(height: 6),
         Text('بدك SMS بدون نت؟ اطلب من المسؤول يضيف رقمك', textAlign: TextAlign.center, style: ts(13, color: C.muted)),
-        Center(
-          child: LinkText('منبّه يذكرك بالباص', onTap: () {
-            final navigator = Navigator.of(context);
-            final outer = navigator.context;
-            navigator.pop();
-            showBusAlarmSheet(outer, widget.c);
-          }),
-        ),
         Center(
           child: LinkText('أذونات التطبيق', onTap: () {
             final navigator = Navigator.of(context);

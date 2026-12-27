@@ -67,7 +67,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
             DigitsField(key: const Key('pin'), controller: _code, obscure: true, maxLength: kStaffCodeLength, onSubmitted: (_) => _login())),
         const SizedBox(height: 14),
         if (_error != null)
-          Text(_error!, textAlign: TextAlign.center, style: ts(14, weight: FontWeight.w800, color: C.red))
+          Text(_error!, textAlign: TextAlign.center, style: ts(13, weight: FontWeight.w800, color: C.red))
         else
           Text('حسابك بعمله المسؤول، وهو بعطيك الرمز', textAlign: TextAlign.center, style: ts(13, color: C.muted)),
         const SizedBox(height: 24),

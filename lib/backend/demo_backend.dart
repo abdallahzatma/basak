@@ -691,6 +691,35 @@ class DemoBackend implements Backend {
   }
 
   @override
+  Future<void> adminRenameLine(String token, String lineId, String name) async {
+    _admin(token);
+    if (name.trim().isEmpty) throw BackendException(backendMessage('bad_input'));
+    final line = _line(lineId)..['name'] = name.trim();
+    await _changed(line);
+  }
+
+  @override
+  Future<void> adminDeleteLine(String token, String lineId, {String? moveTo}) async {
+    _admin(token);
+    final line = _find('lines', (l) => l['id'] == lineId);
+    if (line == null) return;
+    if (_stations(line).isNotEmpty) throw BackendException(backendMessage('line_has_stations'));
+    final drivers = [for (final d in _list('drivers')) if (d['line_id'] == lineId) d];
+    if (drivers.isNotEmpty) {
+      final to = _find('lines', (l) => l['id'] == moveTo && l['id'] != lineId);
+      if (to == null) throw BackendException(backendMessage('line_has_drivers'));
+      for (final d in drivers) {
+        d['line_id'] = moveTo;
+      }
+      final a = to['version'] as int? ?? 1, b = line['version'] as int? ?? 1;
+      to['version'] = a > b ? a : b;
+      await _changed(to);
+    }
+    (_db['lines'] as List).removeWhere((l) => (l as Map)['id'] == lineId);
+    await _save();
+  }
+
+  @override
   Future<void> adminAddStation(String token, String lineId, String name, double lat, double lng) async {
     _admin(token);
     if (name.trim().isEmpty) throw BackendException(backendMessage('bad_input'));

@@ -49,32 +49,26 @@ class _SmsNumbersSummaryState extends State<SmsNumbersSummary> {
   @override
   Widget build(BuildContext context) {
     if (widget.data.drivers.isEmpty) {
-      return Text('ضيف سواق بالأول', style: ts(14, color: C.muted));
+      return Text('ضيف سواق بالأول', style: ts(13, color: C.muted));
     }
     if (_error case final error?) return LinkText(error, onTap: _load);
     final numbers = _numbers;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      for (final d in widget.data.drivers) ...[
-        Btn(
-          '${d.name}: ${numbers == null ? '...' : numbers.where((n) => n.driverId == d.id).length} رقم',
-          key: Key('numbers-${d.id}'),
-          kind: Kind.ghost,
-          height: 46,
-          size: 14,
-          icon: Icons.sms_outlined,
-          onTap: () async {
-            await Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) => SmsNumbersScreen(
-                state: widget.state,
-                driver: d,
-                stations: widget.data.lines.where((l) => l.id == d.lineId).firstOrNull?.stations ?? const [],
-              ),
-            ));
-            await _load();
-          },
-        ),
-        const SizedBox(height: 8),
-      ],
+    return RowCard([
+      for (final d in widget.data.drivers)
+        SettingRow(d.name,
+            key: Key('numbers-${d.id}'),
+            icon: Icons.sms_outlined,
+            value: numbers == null ? '...' : '${numbers.where((n) => n.driverId == d.id).length} رقم',
+            onTap: () async {
+              await Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => SmsNumbersScreen(
+                  state: widget.state,
+                  driver: d,
+                  stations: widget.data.lines.where((l) => l.id == d.lineId).firstOrNull?.stations ?? const [],
+                ),
+              ));
+              await _load();
+            }),
     ]);
   }
 }
@@ -161,7 +155,7 @@ class _SmsNumbersScreenState extends State<SmsNumbersScreen> {
             child: _error != null
                 ? Center(child: LinkText(_error!, onTap: _load))
                 : numbers == null
-                    ? Center(child: Text('عم نحمّل...', style: ts(15, color: C.muted)))
+                    ? Center(child: Text('عم نحمّل...', style: ts(16, color: C.muted)))
                     : numbers.isEmpty
                         ? ListView(children: const [
                             EmptyState(Icons.sms_outlined, 'لسا ما في أرقام', 'ضيف رقم الموظف ومحطته'),
@@ -263,21 +257,22 @@ class _AddNumberState extends State<_AddNumber> {
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
         Labeled('الاسم (اختياري)', TextField(
             key: const Key('number-name'), controller: _name, maxLength: 40, decoration: const InputDecoration(counterText: ''))),
+        const SizedBox(height: 16),
         Labeled('رقم الموبايل', DigitsField(key: const Key('number-phone'), controller: _phone, hint: '05X XXX XXXX', maxLength: 15)),
         const SizedBox(height: 10),
-        Text('محطته', style: ts(14, weight: FontWeight.w800, color: C.ink)),
+        Text('محطته', style: ts(13, weight: FontWeight.w800, color: C.ink)),
         const SizedBox(height: 6),
         Wrap(spacing: 6, runSpacing: 6, children: [
           for (final s in widget.stations)
             Pill(s.name,
-                size: 14,
+                size: 13,
                 background: _station == s.id ? C.navy : C.bg,
                 foreground: _station == s.id ? C.white : C.ink,
                 onTap: () => setState(() => _station = s.id)),
         ]),
         if (_error != null) ...[
           const SizedBox(height: 8),
-          Text(_error!, textAlign: TextAlign.center, style: ts(14, weight: FontWeight.w800, color: C.red)),
+          Text(_error!, textAlign: TextAlign.center, style: ts(13, weight: FontWeight.w800, color: C.red)),
         ],
         const SizedBox(height: 12),
         Btn(_busy ? 'لحظة...' : 'ضيف', key: const Key('save-number'), onTap: _busy ? null : _save),

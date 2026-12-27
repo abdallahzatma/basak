@@ -24,6 +24,7 @@ import 'alerts_sheet.dart';
 import 'pick_stop.dart';
 import 'walk_picker.dart';
 import 'bus_alarm_sheet.dart';
+import 'confirm_leave.dart';
 
 /// شاشة الموظف: فوق الجواب، وتحته شو تعمل هلأ، وبعدها محطات الخط.
 class RiderScreen extends StatefulWidget {
@@ -95,12 +96,18 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
               },
               onSkip: () => setState(() => _skippedPick = true),
               onBack: widget.preview ? _back : null,
-              onChangeCode: widget.preview ? null : () => widget.state.forgetRider(),
+              onChangeCode: widget.preview ? null : _leave,
             );
           }
           return Scaffold(backgroundColor: C.bg, body: _body(context));
         },
       );
+
+  String get _lineName => _c.snapshot?.lineName ?? widget.link.lineName;
+
+  Future<void> _leave() async {
+    if (await confirmRiderLeave(context, _lineName)) await widget.state.forgetRider();
+  }
 
   Future<void> _changeStop() async {
     final navigator = Navigator.of(context);
@@ -121,9 +128,10 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
           onBack: navigator.pop,
           onChangeCode: widget.preview
               ? null
-              : () {
+              : () async {
+                  if (!await confirmRiderLeave(context, _lineName)) return;
                   navigator.pop();
-                  widget.state.forgetRider();
+                  await widget.state.forgetRider();
                 },
         ),
       ),
@@ -170,7 +178,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
             onTap: widget.preview && mine == null
                 ? _back
                 : _c.stations.isEmpty
-                    ? () => widget.state.forgetRider()
+                    ? _leave
                     : _changeStop,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(mainAxisSize: MainAxisSize.min, children: [
@@ -399,7 +407,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
           Text(
               start == null
                   ? 'ما وصلنا إشي من السواق'
-                  : 'موعده ${clockMinutes(start).split(' ').first}، وما وصلنا إشي من السواق',
+                  : 'موعده ${clockMinutes(start)}، وما وصلنا إشي من السواق',
               textAlign: TextAlign.center,
               style: ts(16, weight: FontWeight.w700, color: fg)),
           // مع رقم التواصل في زر تحت.
@@ -429,7 +437,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
               textAlign: TextAlign.center, style: ts(16, weight: FontWeight.w800, color: fg)),
           const SizedBox(height: 6),
           Text('السواق بلّغ الساعة ${clock(_c.snapshot!.brokenAt!, period: false)}',
-              textAlign: TextAlign.center, style: ts(15, weight: FontWeight.w700, color: fg)),
+              textAlign: TextAlign.center, style: ts(16, weight: FontWeight.w700, color: fg)),
           const SizedBox(height: 10),
           Center(
             child: Container(
@@ -543,7 +551,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
     final scheduled = mine?.arrive ?? mine?.depart;
     final walk = _c.walk;
     final now = DateTime.now();
-    String at(int minutes) => clockMinutes(minutes).split(' ').first;
+    String at(int minutes) => clockMinutes(minutes);
     if (_c.dir == TripDir.back) return _backTip(v, at);
     switch (v.phase) {
       case RiderPhase.loading || RiderPhase.broken || RiderPhase.notStarted || RiderPhase.off:
@@ -565,7 +573,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
           return _Tip('اطلع من البيت هلأ', 'الباص عادة على محطتك ${at(scheduled)}', tag: 'المعتاد', tone: _Tone.ok);
         }
         return _Tip(
-          walk == null ? 'الباص عادة على محطتك ${at(scheduled)}' : 'اطلع من البيت ${clock(leaveAt(today, walk), period: false)}',
+          walk == null ? 'الباص عادة على محطتك ${at(scheduled)}' : 'اطلع من البيت ${clock(leaveAt(today, walk))}',
           walk == null ? 'اختار قديش مشيك، وبنقلك متى تطلع' : 'الباص عادة على محطتك ${at(scheduled)}',
           tag: 'المعتاد',
           tone: _Tone.ok,
@@ -637,7 +645,7 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
         final leave = leaveAt(v.eta!.arrival, walk);
         final until = leave.difference(_c.serverTime!);
         return _Tip(
-          until <= const Duration(seconds: 45) ? 'اطلع من البيت هلأ' : 'اطلع من البيت ${clock(leave, period: false)}',
+          until <= const Duration(seconds: 45) ? 'اطلع من البيت هلأ' : 'اطلع من البيت ${clock(leave)}',
           until <= const Duration(seconds: 45)
               ? 'مشيك ${minutesText(Duration(minutes: walk))}'
               : 'بعد ${minutesText(until)}، ومشيك ${minutesText(Duration(minutes: walk))}',
@@ -824,41 +832,36 @@ class _RiderScreenState extends State<RiderScreen> with WidgetsBindingObserver {
   }
 
   Widget _actions(_View v) {
-    final stale = v.old || v.phase == RiderPhase.stale || (_c.offline && v.phase != RiderPhase.loading);
     final contact = _c.snapshot?.contactPhone;
     final weak = _c.offline || _c.unsure;
-    final String label;
-    final IconData icon;
-    final VoidCallback? tap;
-    if (v.phase == RiderPhase.broken) {
-      (label, icon, tap) = contact != null
-          ? ('اتصل بالمسؤول', Icons.call_rounded, () => _call(contact))
-          : ('حدّث', Icons.refresh_rounded, _c.busy ? null : _c.refresh);
-    } else if (v.phase == RiderPhase.notStarted && contact != null) {
-      (label, icon, tap) = ('اتصل بالمسؤول', Icons.call_rounded, () => _call(contact));
-    } else if (stale) {
-      (label, icon, tap) = (_c.busy ? 'عم نحدّث...' : 'حاول مرة ثانية', Icons.refresh_rounded, _c.busy ? null : _c.refresh);
+    // التحديث زر واحد فوق، وتحت بس الفعل الأساسي.
+    final Widget? button;
+    if ((v.phase == RiderPhase.broken || v.phase == RiderPhase.notStarted) && contact != null) {
+      button = Btn('اتصل بالمسؤول', icon: Icons.call_rounded, height: 56, onTap: () => _call(contact));
     } else if (_c.stations.isNotEmpty && _c.myIndex < 0) {
-      (label, icon, tap) = ('اختار محطتك', Icons.place_outlined, _changeStop);
-    } else if (widget.preview || _c.stations.isEmpty) {
-      (label, icon, tap) = (_c.busy ? 'عم نحدّث...' : 'حدّث', Icons.refresh_rounded, _c.busy ? null : _c.refresh);
+      button = Btn('اختار محطتك', icon: Icons.place_outlined, height: 56, onTap: _changeStop);
+    } else if (widget.preview || _c.stations.isEmpty || v.phase == RiderPhase.broken) {
+      button = null;
     } else {
-      (label, icon, tap) = ('نبّهني لما يقرّب', Icons.notifications_none_rounded, () => showAlertsSheet(context, _c));
+      button = Btn('نبّهني لما يقرّب',
+          icon: Icons.notifications_none_rounded, height: 56, onTap: () => showAlertsSheet(context, _c));
     }
+    // اختار إشعار، بس موبايله رح يكتمه: منحكيله.
+    final sound = !widget.preview && _c.alert != null && _c.pushToken != null;
+    if (button == null && !weak && !sound) return const SafeArea(top: false, child: SizedBox.shrink());
     return Container(
       decoration: const BoxDecoration(color: C.white, border: Border(top: BorderSide(color: C.line))),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
       child: SafeArea(
         top: false,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Btn(label, icon: icon, height: 56, onTap: tap),
+          ?button,
           if (weak) ...[
             const SizedBox(height: 8),
             Text(_c.offline ? 'النت ضعيف. بتحدّث لحالي أول ما يرجع' : 'بيشتغل حتى لو نتك ضعيف',
                 textAlign: TextAlign.center, style: ts(13, color: C.muted)),
           ],
-          // اختار إشعار، بس موبايله رح يكتمه: منحكيله.
-          if (!widget.preview && _c.alert != null && _c.pushToken != null) const SoundCheck(driver: false, warnOnly: true),
+          if (sound) const SoundCheck(driver: false, warnOnly: true),
         ]),
       ),
     );

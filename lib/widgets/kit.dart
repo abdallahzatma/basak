@@ -189,8 +189,10 @@ class Btn extends StatelessWidget {
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   if (icon != null) ...[Icon(icon, size: 20, color: fg), const SizedBox(width: 8)],
                   Flexible(
+                    // سطرين عشان ما ينقص اسم الزر على الشاشة الصغيرة أو الخط الكبير.
                     child: Text(label,
-                        maxLines: 1,
+                        maxLines: 2,
+                        textAlign: TextAlign.center,
                         overflow: TextOverflow.ellipsis,
                         style: ts(size, weight: FontWeight.w800, color: fg, height: 1.3)),
                   ),
@@ -215,10 +217,10 @@ class LinkText extends StatelessWidget {
   @override
   Widget build(BuildContext context) => TextButton(
         onPressed: onTap,
-        style: TextButton.styleFrom(foregroundColor: color, minimumSize: const Size(48, 40)),
+        style: TextButton.styleFrom(foregroundColor: color, minimumSize: const Size(48, 48)),
         child: Text(label,
             textAlign: TextAlign.center,
-            style: ts(14, weight: FontWeight.w700, color: color)
+            style: ts(13, weight: FontWeight.w700, color: color)
                 .copyWith(decoration: TextDecoration.underline, decorationColor: color)),
       );
 }
@@ -276,7 +278,7 @@ class Pill extends StatelessWidget {
       ),
     );
     return SizedBox(
-      height: onTap == null ? height : math.max(height, 40),
+      height: onTap == null ? height : math.max(height, 48),
       child: onTap == null
           ? DecoratedBox(decoration: ShapeDecoration(color: background, shape: const StadiumBorder()), child: text)
           : Press(onTap: onTap, radius: 30, color: background, child: text),
@@ -311,8 +313,8 @@ class AppHeader extends StatelessWidget {
               Text(title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: ts(onBack != null ? 22 : 26, weight: FontWeight.w800, color: C.ink)),
-              if (subtitle != null) Text(subtitle!, style: ts(14, color: C.muted)),
+                  style: ts(22, weight: FontWeight.w800, color: C.ink)),
+              if (subtitle != null) Text(subtitle!, style: ts(13, color: C.muted)),
             ]),
           ),
           ?trailing,
@@ -320,9 +322,15 @@ class AppHeader extends StatelessWidget {
       );
 }
 
-/// صفحة: رأس، ومحتوى بيتمرر، وأزرار ثابتة تحت.
-class AppPage extends StatelessWidget {
-  const AppPage({super.key, this.header, required this.children, this.bottom, this.background = C.white, this.padding = const EdgeInsets.fromLTRB(20, 4, 20, 16)});
+/// صفحة: رأس، ومحتوى بيتمرر، وأزرار ثابتة تحت. خط تحت الرأس لما المحتوى يمرق تحته.
+class AppPage extends StatefulWidget {
+  const AppPage(
+      {super.key,
+      this.header,
+      required this.children,
+      this.bottom,
+      this.background = C.bg,
+      this.padding = const EdgeInsets.fromLTRB(16, 8, 16, 16)});
 
   final Widget? header;
   final List<Widget> children;
@@ -331,26 +339,45 @@ class AppPage extends StatelessWidget {
   final EdgeInsets padding;
 
   @override
+  State<AppPage> createState() => _AppPageState();
+}
+
+class _AppPageState extends State<AppPage> {
+  bool _under = false;
+
+  bool _scrolled(ScrollNotification n) {
+    final under = n.depth == 0 && n.metrics.pixels > 0;
+    if (n.depth == 0 && under != _under) setState(() => _under = under);
+    return false;
+  }
+
+  @override
   Widget build(BuildContext context) => Scaffold(
-        backgroundColor: background,
+        backgroundColor: widget.background,
         body: SafeArea(
           child: Column(children: [
-            ?header,
+            ?widget.header,
+            if (widget.header != null) Divider(height: 1, color: _under ? C.line : C.line.withValues(alpha: 0)),
             Expanded(
               child: LayoutBuilder(
-                builder: (context, box) => SingleChildScrollView(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: box.maxHeight),
-                    child: Padding(
-                      padding: padding,
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+                builder: (context, box) => NotificationListener<ScrollNotification>(
+                  onNotification: _scrolled,
+                  child: SingleChildScrollView(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: box.maxHeight),
+                      child: Padding(
+                        padding: widget.padding,
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: widget.children),
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-            if (bottom != null)
-              Padding(padding: const EdgeInsets.fromLTRB(20, 6, 20, 12), child: SizedBox(width: double.infinity, child: bottom)),
+            if (widget.bottom != null)
+              Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                  child: SizedBox(width: double.infinity, child: widget.bottom)),
           ]),
         ),
       );
@@ -395,7 +422,7 @@ class Notice extends StatelessWidget {
           if (icon != null) ...[Icon(icon, size: 20, color: foreground), const SizedBox(width: 10)],
           Flexible(
             child: Text(text,
-                textAlign: TextAlign.center, style: ts(14, weight: FontWeight.w800, color: foreground, height: 1.5)),
+                textAlign: TextAlign.center, style: ts(13, weight: FontWeight.w800, color: foreground, height: 1.5)),
           ),
         ]),
       );
@@ -420,9 +447,9 @@ class EmptyState extends StatelessWidget {
             child: Icon(icon, size: 42, color: C.green),
           ),
           const SizedBox(height: 18),
-          Text(title, textAlign: TextAlign.center, style: ts(18, weight: FontWeight.w800, color: C.ink)),
+          Text(title, textAlign: TextAlign.center, style: ts(16, weight: FontWeight.w800, color: C.ink)),
           const SizedBox(height: 4),
-          Text(text, textAlign: TextAlign.center, style: ts(14, color: C.muted)),
+          Text(text, textAlign: TextAlign.center, style: ts(13, color: C.muted)),
           if (action != null) ...[const SizedBox(height: 18), action!],
         ]),
       );
@@ -509,7 +536,7 @@ class Segmented<T> extends StatelessWidget {
                     decoration: BoxDecoration(
                         color: v == value ? (outlined ? C.white : selected) : selected.withValues(alpha: 0),
                         border: outlined ? Border.all(color: v == value ? C.navy : C.white.withValues(alpha: 0), width: 2) : null,
-                        borderRadius: BorderRadius.circular(14)),
+                        borderRadius: BorderRadius.circular(16)),
                     child: Column(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
                       Text(label,
                           maxLines: 1,
@@ -536,10 +563,10 @@ Future<bool> askDialog(BuildContext context,
     await showDialog<bool>(
       context: context,
       builder: (context) => AppDialog(title: title, children: [
-        Text(body, style: ts(15, color: C.muted, height: 1.6)),
+        Text(body, style: ts(16, color: C.muted, height: 1.6)),
       ], actions: [
-        Btn(ok, kind: kind, height: 48, size: 15, onTap: () => Navigator.pop(context, true)),
-        Btn(cancel, kind: Kind.soft, height: 48, size: 15, onTap: () => Navigator.pop(context, false)),
+        Btn(ok, kind: kind, height: 48, onTap: () => Navigator.pop(context, true)),
+        Btn(cancel, kind: Kind.soft, height: 48, onTap: () => Navigator.pop(context, false)),
       ]),
     ) ??
     false;
@@ -557,7 +584,7 @@ class AppDialog extends StatelessWidget {
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(22),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(title, style: ts(20, weight: FontWeight.w800, color: C.ink)),
+            Text(title, style: ts(22, weight: FontWeight.w800, color: C.ink)),
             const SizedBox(height: 10),
             ...children,
             const SizedBox(height: 20),
@@ -581,7 +608,7 @@ Future<T?> showAppSheet<T>(BuildContext context, {String? title, required Widget
             padding: EdgeInsets.fromLTRB(24, 0, 24, 14 + MediaQuery.viewInsetsOf(context).bottom),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               if (title != null) ...[
-                Text(title, style: ts(20, weight: FontWeight.w800, color: C.ink)),
+                Text(title, style: ts(22, weight: FontWeight.w800, color: C.ink)),
                 const SizedBox(height: 8),
               ],
               builder(context),
@@ -640,7 +667,7 @@ class DigitsField extends StatelessWidget {
         textAlign: TextAlign.right,
         onSubmitted: onSubmitted,
         onChanged: onChanged,
-        style: ts(17, weight: FontWeight.w700, color: C.ink),
+        style: ts(16, weight: FontWeight.w700, color: C.ink),
         inputFormatters: [
           TextInputFormatter.withFunction((_, v) => v.copyWith(text: westernDigits(v.text))),
           FilteringTextInputFormatter.digitsOnly,
@@ -666,8 +693,8 @@ class CodeTiles extends StatelessWidget {
               height: 62,
               margin: const EdgeInsets.symmetric(horizontal: 4),
               alignment: Alignment.center,
-              decoration: BoxDecoration(color: C.ink, borderRadius: BorderRadius.circular(14)),
-              child: Text(d, style: ts(28, weight: FontWeight.w800, color: C.must, height: 1.2)),
+              decoration: BoxDecoration(color: C.ink, borderRadius: BorderRadius.circular(16)),
+              child: Text(d, style: ts(22, weight: FontWeight.w800, color: C.must, height: 1.2)),
             ),
         ]),
       );

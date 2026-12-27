@@ -24,6 +24,8 @@ String backendMessage(String code) => switch (code) {
       'phone_taken' => 'في حساب تاني على هالرقم',
       'bad_input' => 'في اشي ناقص أو غلط، راجع الخانات',
       'line_in_use' => 'هالخط إله سواق من قبل',
+      'line_has_stations' => 'الخط فيه محطات. انقلها أو احذفها أول',
+      'line_has_drivers' => 'على الخط سواق. انقله لخط تاني أول',
       'bad_phone' => kBadPhone,
       'sms_full' => 'وصلت لـ60 رقم لهالسواق، وما بنقدر نضيف كمان',
       'sms_dup' => 'هالرقم مضاف من قبل لهالسواق',
@@ -102,6 +104,10 @@ abstract class Backend {
   /// ابعت هلأ تنبيهات العطلة (السيرفر بيفحص كل 5 دقايق كمان).
   Future<void> lineNotify();
   Future<void> adminAddLine(String token, String name);
+  Future<void> adminRenameLine(String token, String lineId, String name);
+
+  /// بس إذا ما فيه محطات. سواقينه بينتقلوا لـ [moveTo]، ورحلاتهم بتضل.
+  Future<void> adminDeleteLine(String token, String lineId, {String? moveTo});
   Future<NewDriverCodes> adminAddDriver(String token, String name, String phone, String lineId);
   Future<void> adminDeleteDriver(String token, String driverId);
   Future<void> adminAddStation(String token, String lineId, String name, double lat, double lng);
