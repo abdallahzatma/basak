@@ -104,6 +104,34 @@ void main() {
     });
   });
 
+  test('with mobile data off the trip starts only when texts can reach riders', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final backend = DemoBackend(prefs);
+    final guard = FakeGuard();
+    final c = TripController(
+        backend: backend, prefs: prefs, token: 'driver:d1', sourceFor: (_) => NoLocation(), guard: () => guard, smsGap: Duration.zero);
+    final first = (await backend.driverHome('driver:d1')).stations.first;
+    await backend.adminSmsAdd('admin', 'd1', '', '0599000001', first.id);
+    await c.load();
+    // آخر مرة كان في نت، وبعدها انقطع.
+    await c.setSmsOn(true);
+    backend.offline = true;
+    guard.data = false;
+    await c.setSmsMode(SmsMode.picked);
+    await c.start();
+    expect(c.running, isFalse);
+    expect(c.error, contains('ما في أرقام'));
+    await c.setSmsMode(SmsMode.all);
+    await c.start();
+    expect(c.running, isTrue);
+    expect(c.error, isNull);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(guard.sent.map((m) => m.$1), ['0599000001']);
+    await c.end();
+    c.dispose();
+  });
+
   test('trip needs GPS and data, and alerts if they are turned off', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();

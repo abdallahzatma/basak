@@ -177,11 +177,17 @@ Future<void> _start(BuildContext context, TripController controller) async {
     return;
   }
   if (!context.mounted) return;
+  await controller.checkDevice();
+  if (!context.mounted) return;
   final count = controller.startSmsCount;
-  if (count > 0 &&
+  final noData = controller.dataOff && controller.dataOffBlock == null;
+  if ((count > 0 || noData) &&
       !await askDialog(context,
-          title: 'تبدأ الرحلة؟',
-          body: 'رح تنبعت رسالة من رقمك لـ${employeesCount(count)}.',
+          title: noData ? 'تبدأ بدون بيانات؟' : 'تبدأ الرحلة؟',
+          body: [
+            if (count > 0) 'رح تنبعت رسالة من رقمك لـ${employeesCount(count)}.',
+            if (noData) 'الموظفين ما رح يشوفوا الباص على الخريطة لحد ما ترجع البيانات.',
+          ].join(' '),
           ok: 'ابدأ',
           kind: Kind.primary)) {
     return;
@@ -202,12 +208,15 @@ class _StartView extends StatelessWidget {
     final home = controller.home;
     final height = MediaQuery.sizeOf(context).height;
     final broken = controller.brokenAt != null;
-    final alert = controller.gpsOff || controller.dataOff;
-    final offline = !controller.online && !alert;
+    // البيانات المطفية مش مشكلة كبيرة إذا الرسائل بتوصل.
+    final alert = controller.gpsOff || (controller.dataOff && controller.dataOffBlock != null);
+    final offline = !controller.online && !controller.dataOff && !alert;
     final off = controller.offReason;
     final hour = DateTime.now().hour;
     final name = home?.driverName ?? state.staff?.name ?? '';
-    final button = (height * .24).clamp(136.0, 200.0);
+    // على الموبايل الصغير، ومع ملاحظة البيانات، زر البدء بيضل باين.
+    final tight = height < 700 && controller.dataOff;
+    final button = tight ? 128.0 : (height * .24).clamp(136.0, 200.0);
     const gap = SizedBox(height: 16);
     return SafeArea(
       child: Column(children: [
@@ -233,7 +242,10 @@ class _StartView extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  if (alert) ...[_DeviceAlert(controller: controller), gap],
+                  if (alert)
+                    ...[_DeviceAlert(controller: controller), gap]
+                  else if (controller.dataOff)
+                    ...[_DataOffNote(controller: controller), gap],
                   if (controller.error != null) ...[
                     Notice(controller.error!, background: C.redSoft, foreground: C.red),
                     gap,
@@ -270,10 +282,9 @@ class _StartView extends StatelessWidget {
                         _DutyRow(controller: controller),
                       ]),
                     ),
-                    gap,
-                    RowCard([_ShiftRow(controller: controller)]),
+                    if (!tight) ...[gap, RowCard([_ShiftRow(controller: controller)])],
                   ],
-                  if (controller.queue.isNotEmpty) ...[
+                  if (controller.queue.isNotEmpty && !controller.dataOff) ...[
                     gap,
                     const Notice('في رحلة محفوظة على الموبايل لسا ما انبعتت', icon: Icons.wifi_off_rounded),
                   ],
@@ -675,7 +686,7 @@ class _DeviceAlert extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(gps ? 'الـGPS مطفي!' : 'بيانات الموبايل مطفية!',
             textAlign: TextAlign.center, style: ts(22, weight: FontWeight.w800, color: C.white)),
-        Text(gps ? 'الموظفين مش شايفين وين الباص' : 'الموظفين مش عم يوصلهم مكانك',
+        Text(gps ? 'الموظفين مش شايفين وين الباص' : controller.dataOffBlock ?? 'الموظفين مش عم يوصلهم مكانك',
             textAlign: TextAlign.center, style: ts(13, color: C.white)),
         const SizedBox(height: 12),
         Btn(gps ? 'شغّل الـGPS' : 'شغّل البيانات',
@@ -683,6 +694,30 @@ class _DeviceAlert extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// البيانات مطفية: الرسائل بتنبعت، بس الخريطة ما بتتحدث. قصيرة عشان زر البدء يضل باين.
+class _DataOffNote extends StatelessWidget {
+  const _DataOffNote({required this.controller});
+
+  final TripController controller;
+
+  @override
+  Widget build(BuildContext context) => Panel(
+        color: C.mustSoft,
+        border: null,
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 8, 8).resolve(TextDirection.rtl),
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('البيانات مطفية', style: ts(16, weight: FontWeight.w800, color: C.amber)),
+              Text(controller.smsOn ? 'الرسائل بتنبعت، بس الخريطة ما بتتحدث' : 'الخريطة عند الموظفين ما بتتحدث',
+                  style: ts(13, color: C.ink)),
+            ]),
+          ),
+          LinkText('شغّلها', color: C.navy, onTap: controller.guard.openDataSettings),
+        ]),
+      );
 }
 
 // ---------- أثناء الرحلة ----------
@@ -732,7 +767,10 @@ class _TripView extends StatelessWidget {
       ),
       Expanded(
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 8), children: [
-          if (controller.gpsOff || controller.dataOff) ...[_DeviceAlert(controller: controller), const SizedBox(height: 12)],
+          if (controller.gpsOff)
+            ...[_DeviceAlert(controller: controller), const SizedBox(height: 16)]
+          else if (controller.dataOff)
+            ...[_DataOffNote(controller: controller), const SizedBox(height: 16)],
           if (controller.error != null) ...[
             Notice(controller.error!, background: C.redSoft, foreground: C.red),
             const SizedBox(height: 12),
@@ -768,7 +806,7 @@ class _TripView extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           RowCard([SettingRow('كل المحطات وأوقاتها', onTap: () => _showAll(context))]),
-          if (offline && !controller.gpsOff) ...[
+          if (offline && !controller.gpsOff && !controller.dataOff) ...[
             const SizedBox(height: 16),
             Notice(
                 controller.pendingStations == 0

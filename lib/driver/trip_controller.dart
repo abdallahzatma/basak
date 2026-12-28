@@ -254,6 +254,14 @@ class TripController extends ChangeNotifier {
   /// الرسائل مفعّلة بس أندرويد سحب الإذن.
   bool smsNoPermission = false;
 
+  /// ليش ما بنقدر نبدأ والبيانات مطفية، أو null إذا الرسائل بتوصل لحدا.
+  String? get dataOffBlock {
+    if (!smsOn) return 'شغّل بيانات الموبايل، أو فعّل رسائل SMS من الإعدادات';
+    if (smsNoPermission) return 'الموبايل ساحب إذن الرسائل. اسمح فيها، أو شغّل البيانات';
+    final reach = smsMode == SmsMode.stations ? smsSubs.any((s) => s.stationId != null) : smsTargets.isNotEmpty;
+    return reach ? null : 'ما في أرقام رح توصلها رسالة. شغّل البيانات، أو حدّد أرقام من الإعدادات';
+  }
+
   /// بنخبر السيرفر، عشان الموظف ما يستنى رسالة ما رح تيجي.
   Future<void> _sendSmsState() async {
     smsNoPermission = smsOn && !await guard.smsAllowed();
@@ -688,12 +696,19 @@ class TripController extends ChangeNotifier {
         error = h == null ? 'أول مرة بدها نت، عشان نجيب محطات خطك' : 'لسا ما انضافت محطات لخطك. احكي مع المسؤول';
         return;
       }
+      if (smsOn) smsNoPermission = !await guard.smsAllowed();
       await checkDevice();
       if (locationIssue != null && !gpsOff) return; // شاشة المنع بتشرح.
-      if (gpsOff || dataOff) {
-        error = gpsOff ? 'شغّل الـGPS عشان تبدأ الرحلة' : 'شغّل بيانات الموبايل عشان تبدأ الرحلة';
+      if (gpsOff) {
+        error = 'شغّل الـGPS عشان تبدأ الرحلة';
         return;
       }
+      // بدون بيانات بنبدأ بس إذا الرسائل بتوصل الموظفين.
+      if (dataOff && dataOffBlock != null) {
+        error = dataOffBlock;
+        return;
+      }
+      error = null;
       final dir = nextDir;
       final stations = routeFor(h.stations, dir);
       final source = sourceFor(stations);
