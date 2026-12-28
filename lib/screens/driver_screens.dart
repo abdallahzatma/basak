@@ -866,10 +866,16 @@ class _TripView extends StatelessWidget {
             final trip = controller.trip;
             if (trip == null) return const SizedBox(height: 80);
             return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('بلشت ${clock(trip.startedAt, period: false)}', style: ts(22, weight: FontWeight.w800, color: C.ink)),
-              const SizedBox(height: 10),
+              Text('محطات الرحلة', style: ts(22, weight: FontWeight.w800, color: C.ink)),
+              Text('قطعت ${trip.lastReached + 1} من ${trip.stations.length}، بلشت ${clock(trip.startedAt, period: false)}',
+                  style: ts(13, color: C.muted)),
+              const SizedBox(height: 8),
+              if (_offSchedule(trip)) ...[
+                const Notice('الأوقات حسب الجدول، والرحلة بلشت برّا موعدها'),
+                const SizedBox(height: 8),
+              ],
               _TripStops(controller: controller),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               Btn('إغلاق', kind: Kind.soft, height: 48, onTap: () => Navigator.pop(context)),
             ]);
           },
@@ -877,7 +883,17 @@ class _TripView extends StatelessWidget {
       );
 }
 
-/// محطات الرحلة: آخر محطتين مرقوا والجاية (أو كلها).
+/// الرحلة بلشت بعيد أكتر من نص ساعة عن موعد أول محطة، فأوقات الجدول ما بتنطبق عليها.
+bool _offSchedule(LocalTrip trip) {
+  if (trip.stations.isEmpty) return false;
+  final planned = trip.stations.first.depart ?? trip.stations.first.arrive;
+  if (planned == null) return false;
+  final at = trip.startedAt.toLocal();
+  final gap = (at.hour * 60 + at.minute - planned).abs();
+  return (gap > 720 ? 1440 - gap : gap) > 30;
+}
+
+/// كل محطات الرحلة: المقطوعة بوقتها الفعلي، والجاية ظاهرة، والباقي بموعد الجدول.
 class _TripStops extends StatelessWidget {
   const _TripStops({required this.controller});
 
@@ -889,44 +905,109 @@ class _TripStops extends StatelessWidget {
     if (trip == null) return const SizedBox.shrink();
     final stations = trip.stations;
     final last = trip.lastReached;
-    const from = 0;
-    final to = stations.length;
-    final rows = <RoadStop>[
-      for (var i = from; i < to; i++)
+    // مقر العمل آخر محطة بالروحة، وأول محطة بالرجعة.
+    final work = trip.dir == TripDir.go ? stations.length - 1 : 0;
+    String time(int minutes) => clockMinutes(minutes).split(' ').first;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      for (final (i, s) in stations.indexed)
         () {
-          final s = stations[i];
+          final done = i <= last;
+          final end = i == stations.length - 1;
           final at = trip.timeAt(i);
           final left = trip.leftAt(i);
-          final pending = !controller.online && trip.events.any((e) => e.stationId == s.id && !e.sent);
-          return RoadStop(
+          final planned = [
+            if (s.arrive != null) 'وصول ${time(s.arrive!)}',
+            if (s.depart != null && !end && !done) 'مغادرة ${time(s.depart!)}',
+          ];
+          final actual = [
+            if (at != null) 'وصلت ${clock(at, period: false)}',
+            if (left != null && !end) 'غادرت ${clock(left, period: false)}',
+          ];
+          return _StopRow(
             s.name,
-            done: i <= last,
-            note: pending ? 'محفوظة على الموبايل' : null,
-            arrive: at != null
-                ? TimeCell(clock(at, period: false))
-                : s.arrive == null
-                    ? null
-                    : TimeCell(clockMinutes(s.arrive!).split(' ').first, planned: true),
-            depart: i == stations.length - 1
-                ? null
-                : left != null
-                    ? TimeCell(clock(left, period: false))
-                    : i <= last || s.depart == null
-                        ? null
-                        : TimeCell(clockMinutes(s.depart!).split(' ').first, planned: true),
+            done: done,
+            next: i == last + 1,
+            first: i == 0,
+            end: end,
+            work: i == work,
+            time: actual.isNotEmpty ? actual.join('، ') : (planned.isEmpty ? null : planned.join('، ')),
+            actual: actual.isNotEmpty,
+            pending: !controller.online && trip.events.any((e) => e.stationId == s.id && !e.sent),
           );
-        }()
-    ];
-    final next = last + 1 - from;
-    final bus = last < 0 ? 0.0 : (next < rows.length ? next - .5 : rows.length - 1.0);
-    return Column(children: [
-      RoadList.header('المحطة'),
-      const SizedBox(height: 6),
-      Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: RoadList(stops: rows, columns: true, bus: bus)),
+        }(),
     ]);
   }
 }
 
+class _StopRow extends StatelessWidget {
+  const _StopRow(this.name,
+      {required this.done,
+      required this.next,
+      required this.first,
+      required this.end,
+      required this.work,
+      required this.time,
+      required this.actual,
+      required this.pending});
+
+  final String name;
+  final bool done;
+  final bool next;
+  final bool first;
+  final bool end;
+  final bool work;
+  final String? time;
+  final bool actual;
+  final bool pending;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget mark = next
+        ? const ExcludeSemantics(child: BusGlyph(size: 32))
+        : Container(
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(
+                color: done ? C.green : C.white,
+                shape: BoxShape.circle,
+                border: done ? null : Border.all(color: C.road, width: 3)),
+            child: done ? const Icon(Icons.check_rounded, size: 16, color: C.white, semanticLabel: 'مقطوعة') : null,
+          );
+    // الخط بين الدواير: أخضر للي انقطع.
+    Widget line(bool show, bool passed) =>
+        Expanded(child: Container(width: 3, color: show ? (passed ? C.green : C.line) : null));
+    return Container(
+      decoration: next ? BoxDecoration(color: C.mustSoft, borderRadius: BorderRadius.circular(16)) : null,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SizedBox(
+            width: 32,
+            child: Column(children: [line(!first, done || next), mark, line(!end, done)]),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+                Text(name,
+                    style: ts(next ? 22 : 16,
+                        weight: next ? FontWeight.w800 : FontWeight.w700, color: done ? C.muted : C.ink, height: 1.35)),
+                if (time != null)
+                  Text(time!,
+                      style: ts(16, color: actual ? C.green : (next ? C.ink : C.muted), height: 1.35)),
+                if (pending)
+                  Text('محفوظة على الموبايل', style: ts(13, weight: FontWeight.w700, color: C.amber, height: 1.35)),
+                if (work) Text('مقر العمل', style: ts(13, weight: FontWeight.w800, color: C.green)),
+              ]),
+            ),
+          ),
+          if (next) Center(child: Pill('الجاية', background: C.must, foreground: C.ink)),
+        ]),
+      ),
+    );
+  }
+}
 class _PulseDot extends StatefulWidget {
   const _PulseDot({required this.color, required this.pulse});
 
